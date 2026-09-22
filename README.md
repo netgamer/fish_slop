@@ -86,7 +86,7 @@ Design tokens and rules are in [DESIGN.md](DESIGN.md).
 ## Testing
 
 ```bash
-npm test             # 35 Vitest unit tests: sim, economy, saves, terrain, layout, spatial hash
+npm test             # 36 Vitest unit tests: sim, economy, saves, terrain, layout, spatial hash
 npm run test:e2e     # 8 Playwright end-to-end tests against the production build
 ```
 

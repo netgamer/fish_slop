@@ -223,6 +223,15 @@ describe('sonar and the Veilfin', () => {
   });
 });
 
+describe('attract mode', () => {
+  it('title-screen steps do not count as play time', () => {
+    const sim = Sim.newGame(terrain, [], 22);
+    for (let i = 0; i < 120; i++) sim.step(idleInput(), SIM.step, true);
+    expect(sim.stats.playTime).toBe(0);
+    expect(sim.time).toBeGreaterThan(1.9);
+  });
+});
+
 describe('persistence', () => {
   it('round-trips through a save', () => {
     const sim = Sim.newGame(terrain, [], 21);

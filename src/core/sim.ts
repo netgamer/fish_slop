@@ -240,9 +240,10 @@ export class Sim {
 
   // ---------------------------------------------------------------- step
 
-  step(input: SimInput, dt: number): void {
+  /** `attract` runs the world behind the title screen without counting it as play time. */
+  step(input: SimInput, dt: number, attract = false): void {
     this.time += dt;
-    this.stats.playTime += dt;
+    if (!attract) this.stats.playTime += dt;
     this.stepSub(input, dt);
     this.stepFeeding(input, dt);
     this.stepPellets(dt);

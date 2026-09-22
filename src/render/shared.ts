@@ -59,6 +59,8 @@ export interface WorldFxOptions {
   vertexExtra?: string;
   /** Fluorescent self-glow at night, as a multiple of the albedo. */
   nightGlow?: number;
+  /** Dither plants away when the camera is inside them, so kelp never blinds the player. */
+  nearFade?: boolean;
   key?: string;
 }
 
@@ -68,7 +70,7 @@ export interface WorldFxOptions {
  * Keeps all of three's lighting, shadows and fog.
  */
 export function applyWorldFx<M extends Material>(material: M, opts: WorldFxOptions = {}): M {
-  const { caustics = true, sway = 0, vertexExtra = '', nightGlow = 0 } = opts;
+  const { caustics = true, sway = 0, vertexExtra = '', nightGlow = 0, nearFade = false } = opts;
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, globalUniforms);
     shader.vertexShader = shader.vertexShader
@@ -108,6 +110,17 @@ export function applyWorldFx<M extends Material>(material: M, opts: WorldFxOptio
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CAUSTIC_PARS}`)
       .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+        ${nearFade ? `
+        {
+          float camD = distance(vFxWorld, cameraPosition);
+          float keep = smoothstep(2.0, 6.0, camD);
+          float n = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+          if (n > keep) discard;
+        }` : ''}`,
+      )
+      .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         ${caustics ? `
@@ -121,6 +134,6 @@ export function applyWorldFx<M extends Material>(material: M, opts: WorldFxOptio
       );
   };
   const prevKey = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${prevKey()}|fx:${caustics ? 1 : 0}:${sway}:${nightGlow}:${opts.key ?? ''}`;
+  material.customProgramCacheKey = () => `${prevKey()}|fx:${caustics ? 1 : 0}:${sway}:${nightGlow}:${nearFade ? 1 : 0}:${opts.key ?? ''}`;
   return material;
 }

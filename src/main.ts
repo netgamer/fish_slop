@@ -99,6 +99,7 @@ function boot(): void {
   let acc = 0;
   let autosave: number = SIM.autosaveInterval;
   const tips = { coinSeen: false, shopHinted: false };
+  let returning = saved !== null;
   const growToastAt = new Map<string, number>();
 
   const persist = () => {
@@ -142,7 +143,7 @@ function boot(): void {
   const newBtn = el<HTMLButtonElement>('btn-new');
 
   function refreshTitle(): void {
-    const hasSave = saved !== null || sim.stats.playTime > 0;
+    const hasSave = returning;
     diveBtn.disabled = false;
     diveBtn.textContent = hasSave ? 'Continue dive' : 'Dive in';
     newBtn.hidden = !hasSave;
@@ -160,7 +161,7 @@ function boot(): void {
     hud.root.hidden = false;
     mode = 'playing';
     input.enabled = true;
-    if (sim.stats.playTime < 1) {
+    if (!returning) {
       hud.toast('Hold <b>Space</b> to drop food. Hungry fish come to you.', '', 6000);
       window.setTimeout(() => hud.toast('Drag to look around. <b>E</b> / <b>Q</b> to rise and dive.', '', 5000), 2500);
     } else {
@@ -170,6 +171,7 @@ function boot(): void {
 
   function newReef(): void {
     store.clear();
+    returning = false;
     sim = Sim.newGame(terrain, layout.colliders);
     tips.coinSeen = false;
     tips.shopHinted = false;
@@ -356,7 +358,7 @@ function boot(): void {
     acc += dt;
     while (acc >= SIM.step) {
       const inp = mode === 'playing' ? input.poll(world.cam.yaw, (x, y) => world.cam.orbit(x, y), SIM.step) : idle;
-      sim.step(inp, SIM.step);
+      sim.step(inp, SIM.step, mode !== 'playing');
       acc -= SIM.step;
     }
     const events = sim.drainEvents();

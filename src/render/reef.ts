@@ -276,7 +276,7 @@ export class Reef {
           alphaTest: kind === 'fan' ? 0.4 : 0,
           transparent: false,
         }),
-        { sway, nightGlow: 0.45, key: kind },
+        { sway, nightGlow: 0.45, nearFade: true, key: kind },
       );
       for (let v = 0; v < 3; v++) {
         const mine = list.filter((_, i) => i % 3 === v);
@@ -304,7 +304,7 @@ export class Reef {
     kelpGeo.translate(0, 0.5, 0);
     const kelpMat = applyWorldFx(
       new MeshStandardMaterial({ color: '#8c9a3a', roughness: 0.7, side: DoubleSide, alphaMap: kelpTexture(), alphaTest: 0.5, emissive: new Color('#1c2a08') }),
-      { sway: 1.7, nightGlow: 0.1, key: 'kelp' },
+      { sway: 1.7, nightGlow: 0.1, nearFade: true, key: 'kelp' },
     );
     const kelp = new InstancedMesh(kelpGeo, kelpMat, layout.kelp.length);
     layout.kelp.forEach((k, i) => {
