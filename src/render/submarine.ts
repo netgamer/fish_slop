@@ -19,6 +19,8 @@ export class Submarine {
   private readonly beamMat: ShaderMaterial;
   readonly headlight: SpotLight;
   private readonly glow: PointLight;
+  private readonly halo: PointLight;
+  private readonly fill: PointLight;
   private readonly navRed: MeshStandardMaterial;
   private readonly navGreen: MeshStandardMaterial;
   private readonly headlightMat: MeshStandardMaterial;
@@ -223,13 +225,21 @@ export class Submarine {
     this.beam.renderOrder = 8;
     this.body.add(this.beam);
 
-    this.headlight = new SpotLight('#fff3d1', 120, 42, 0.55, 0.55, 1.4);
+    this.headlight = new SpotLight('#fff3d1', 120, 70, 0.62, 0.5, 1.3);
     this.headlight.position.set(0, -0.3, -1.9);
     this.headlight.target.position.set(0, -2.2, -12);
     this.body.add(this.headlight, this.headlight.target);
     this.glow = new PointLight('#ffd9a8', 0.6, 2.5, 2); // cabin light for the pilot
     this.glow.position.set(0, 0.7, -0.8);
     this.body.add(this.glow);
+    // A soft halo around the hull so the abyss reads as water, not a void.
+    this.halo = new PointLight('#8fd4e8', 0.4, 34, 1.4);
+    this.halo.position.set(0, 0.4, -2.4);
+    this.body.add(this.halo);
+    // A dim lamp behind the hull keeps the sub itself readable in the dark.
+    this.fill = new PointLight('#b9d9e4', 0.2, 16, 1.6);
+    this.fill.position.set(0, 2.6, 5.5);
+    this.body.add(this.fill);
 
     this.body.traverse((o) => {
       if ((o as Mesh).isMesh && o !== this.beam && (o as Mesh).material !== glass) {
@@ -241,7 +251,7 @@ export class Submarine {
     this.root.scale.setScalar(0.85);
   }
 
-  update(sub: Sub, time: number, night: number): void {
+  update(sub: Sub, time: number, depth: number): void {
     this.root.position.copy(sub.pos);
     this.root.rotation.set(0, sub.heading, 0);
     this.body.rotation.set(sub.pitch, 0, sub.bank, 'YXZ');
@@ -252,9 +262,12 @@ export class Submarine {
     const blink = Math.sin(time * 3) > 0.6 ? 1 : 0.15;
     this.navRed.emissiveIntensity = 1 + 3 * blink;
     this.navGreen.emissiveIntensity = 1 + 3 * blink;
-    this.headlight.intensity = 60 + night * 260;
-    this.beamMat.uniforms.uStrength.value = 0.1 + night * 0.35;
-    this.headlightMat.emissiveIntensity = 2.5 + night * 3;
-    this.glow.intensity = 0.4 + night * 1.2;
+    // The lamp is what you explore with below the shelf.
+    this.headlight.intensity = 80 + depth * 520;
+    this.beamMat.uniforms.uStrength.value = 0.1 + depth * 0.5;
+    this.headlightMat.emissiveIntensity = 2.5 + depth * 4;
+    this.glow.intensity = 0.4 + depth * 1.8;
+    this.halo.intensity = 6 + depth * 130;
+    this.fill.intensity = 4 + depth * 90;
   }
 }

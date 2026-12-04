@@ -2,11 +2,11 @@ import { Color, Material, Vector3, type IUniform, type WebGLProgramParametersWit
 
 /**
  * Uniforms shared by every patched material, so one write per frame drives
- * caustics, sway and day/night across the whole scene.
+ * caustics, sway and depth-darkness across the whole scene.
  */
 export const globalUniforms = {
   uTime: { value: 0 } as IUniform<number>,
-  uNight: { value: 0 } as IUniform<number>,
+  uDepth: { value: 0 } as IUniform<number>,
   uCaustic: { value: 1 } as IUniform<number>,
   uSunDir: { value: new Vector3(0.3, 1, 0.2).normalize() } as IUniform<Vector3>,
   uCausticColor: { value: new Color('#bff7ff') } as IUniform<Color>,
@@ -40,8 +40,10 @@ float caustics(vec3 wp, float t) {
 
 const CAUSTIC_PARS = /* glsl */ `
 uniform float uTime;
-uniform float uNight;
+uniform float uDepth;
 uniform float uCaustic;
+uniform float uSway;
+uniform float uDeepGlow;
 uniform vec3 uSunDir;
 uniform vec3 uCausticColor;
 uniform float uSurfaceY;
@@ -51,14 +53,21 @@ vec2 uSunDirXZ(float y) { return uSunDir.xz / max(uSunDir.y, 0.2) * (uSurfaceY -
 ${CAUSTIC_GLSL}
 `;
 
+let causticsDefault = true;
+
+/** Phones skip the caustic shader: it is the most expensive thing to compile and draw. */
+export function setFxQuality(highQuality: boolean): void {
+  causticsDefault = highQuality;
+}
+
 export interface WorldFxOptions {
   caustics?: boolean;
   /** Vertex sway for plants: strength in metres at the top of the mesh (uses uv.y as height). */
   sway?: number;
   /** Extra GLSL added to the vertex shader after sway (has `transformed`). */
   vertexExtra?: string;
-  /** Fluorescent self-glow at night, as a multiple of the albedo. */
-  nightGlow?: number;
+  /** Fluorescent self-glow in the deep, as a multiple of the albedo. */
+  deepGlow?: number;
   /** Dither plants away when the camera is inside them, so kelp never blinds the player. */
   nearFade?: boolean;
   key?: string;
@@ -70,9 +79,9 @@ export interface WorldFxOptions {
  * Keeps all of three's lighting, shadows and fog.
  */
 export function applyWorldFx<M extends Material>(material: M, opts: WorldFxOptions = {}): M {
-  const { caustics = true, sway = 0, vertexExtra = '', nightGlow = 0, nearFade = false } = opts;
+  const { caustics = causticsDefault, sway = 0, vertexExtra = '', deepGlow = 0, nearFade = false } = opts;
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    Object.assign(shader.uniforms, globalUniforms);
+    Object.assign(shader.uniforms, globalUniforms, { uSway: { value: sway }, uDeepGlow: { value: deepGlow } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${CAUSTIC_PARS}`)
       .replace(
@@ -86,7 +95,7 @@ export function applyWorldFx<M extends Material>(material: M, opts: WorldFxOptio
           #endif
           float hgt = clamp(uv.y, 0.0, 1.0);
           float ph = base.x * 0.37 + base.z * 0.23;
-          float bend = hgt * hgt * ${sway.toFixed(3)};
+          float bend = hgt * hgt * uSway;
           transformed.x += sin(uTime * 0.9 + ph + hgt * 2.2) * bend;
           transformed.z += cos(uTime * 0.7 + ph * 1.3 + hgt * 1.7) * bend * 0.6;
         }` : ''}
@@ -115,7 +124,7 @@ export function applyWorldFx<M extends Material>(material: M, opts: WorldFxOptio
         ${nearFade ? `
         {
           float camD = distance(vFxWorld, cameraPosition);
-          float keep = smoothstep(2.0, 6.0, camD);
+          float keep = smoothstep(4.0, 10.0, camD);
           float n = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
           if (n > keep) discard;
         }` : ''}`,
@@ -126,14 +135,14 @@ export function applyWorldFx<M extends Material>(material: M, opts: WorldFxOptio
         ${caustics ? `
         {
           float up = clamp(dot(normalize(vFxNormal), uSunDir) * 0.8 + 0.2, 0.0, 1.0);
-          float depthFade = clamp(1.0 - (uSurfaceY - vFxWorld.y) / 70.0, 0.25, 1.0);
+          float depthFade = clamp(1.0 - (uSurfaceY - vFxWorld.y) / 85.0, 0.08, 1.0);
           float c = caustics(vFxWorld, uTime);
-          totalEmissiveRadiance += diffuseColor.rgb * uCausticColor * c * up * depthFade * uCaustic * (1.0 - uNight * 0.85) * 1.6;
+          totalEmissiveRadiance += diffuseColor.rgb * uCausticColor * c * up * depthFade * uCaustic * (1.0 - uDepth * 0.96) * 1.6;
         }` : ''}
-        ${nightGlow > 0 ? `totalEmissiveRadiance += diffuseColor.rgb * uNight * ${nightGlow.toFixed(3)};` : ''}`,
+        ${deepGlow > 0 ? 'totalEmissiveRadiance += diffuseColor.rgb * (0.15 + uDepth * 0.85) * uDeepGlow;' : ''}`,
       );
   };
   const prevKey = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${prevKey()}|fx:${caustics ? 1 : 0}:${sway}:${nightGlow}:${nearFade ? 1 : 0}:${opts.key ?? ''}`;
+  material.customProgramCacheKey = () => `${prevKey()}|fx:${caustics ? 1 : 0}:${nearFade ? 1 : 0}:${deepGlow > 0 ? 1 : 0}`;
   return material;
 }

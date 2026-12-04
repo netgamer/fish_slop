@@ -21,6 +21,7 @@ export interface CoralPlacement { kind: 'branch' | 'brain' | 'fan' | 'tube' | 'a
 export interface Kelp { x: number; y: number; z: number; height: number; phase: number }
 export interface Column { x: number; y: number; z: number; height: number; radius: number; tilt: number; tiltDir: number; broken: boolean }
 export interface Crystal { x: number; y: number; z: number; scale: number; hue: number }
+export interface Arch { x: number; y: number; z: number; rot: number; span: number; height: number }
 
 export interface ReefLayout {
   rocks: Rock[];
@@ -28,7 +29,7 @@ export interface ReefLayout {
   kelp: Kelp[];
   seagrass: { x: number; y: number; z: number; rot: number; scale: number }[];
   columns: Column[];
-  arch: { x: number; y: number; z: number; rot: number; span: number; height: number };
+  arches: Arch[];
   crystals: Crystal[];
   vents: { x: number; y: number; z: number }[];
   colliders: Collider[];
@@ -44,40 +45,51 @@ function tooClose(x: number, z: number, list: { x: number; z: number }[], d: num
   return false;
 }
 
-export function generateLayout(terrain: Terrain, seed = 42): ReefLayout {
+const clampBasin = (v: number, margin: number) => Math.max(-(WORLD.halfSize - margin), Math.min(WORLD.halfSize - margin, v));
+
+export function generateLayout(terrain: Terrain, seed = 42, density = 1): ReefLayout {
   const rng = createRng(seed);
   const colliders: Collider[] = [];
   const reserved: { x: number; z: number }[] = [{ x: WORLD.spawn.x, z: WORLD.spawn.z }];
-
-  // Ruins sit north of spawn: a ring of columns around an arch.
-  const ruinCenter = { x: -6, z: -22 };
   const columns: Column[] = [];
-  const ringCount = 11;
-  for (let i = 0; i < ringCount; i++) {
-    const a = (i / ringCount) * Math.PI * 2 + 0.2;
-    const x = ruinCenter.x + Math.cos(a) * 15;
-    const z = ruinCenter.z + Math.sin(a) * 15;
-    const broken = rng() < 0.45;
-    const height = broken ? range(rng, 3, 7) : range(rng, 10, 13);
-    const col: Column = {
-      x, z, y: terrain.heightAt(x, z) - 0.6, height, radius: 0.85,
-      tilt: rng() < 0.3 ? range(rng, 0.05, 0.22) : 0, tiltDir: range(rng, 0, Math.PI * 2), broken,
-    };
-    columns.push(col);
-    colliders.push({ x, y: col.y + height / 2, z, r: 1.1, h: height / 2 });
-  }
-  const arch = { x: ruinCenter.x, y: terrain.heightAt(ruinCenter.x, ruinCenter.z) - 0.5, z: ruinCenter.z, rot: 0.35, span: 9, height: 11 };
-  for (const side of [-1, 1]) {
-    const x = arch.x + Math.cos(arch.rot) * side * arch.span * 0.5;
-    const z = arch.z - Math.sin(arch.rot) * side * arch.span * 0.5;
-    colliders.push({ x, y: arch.y + arch.height / 2, z, r: 1.5, h: arch.height / 2 });
-  }
-  reserved.push(ruinCenter);
+  const crystals: Crystal[] = [];
+  const arches: Arch[] = [];
+
+  /** A ruined ring of columns with an arch at its centre. */
+  const buildRuin = (cx: number, cz: number, ring: number, radius: number, archSpan: number, archHeight: number) => {
+    for (let i = 0; i < ring; i++) {
+      const a = (i / ring) * Math.PI * 2 + 0.2;
+      const x = cx + Math.cos(a) * radius;
+      const z = cz + Math.sin(a) * radius;
+      const broken = rng() < 0.45;
+      const height = broken ? range(rng, 3, 7) : range(rng, 10, 13);
+      const col: Column = {
+        x, z, y: terrain.heightAt(x, z) - 0.6, height, radius: 0.85,
+        tilt: rng() < 0.3 ? range(rng, 0.05, 0.22) : 0, tiltDir: range(rng, 0, Math.PI * 2), broken,
+      };
+      columns.push(col);
+      colliders.push({ x, y: col.y + height / 2, z, r: 1.1, h: height / 2 });
+    }
+    const arch = { x: cx, y: terrain.heightAt(cx, cz) - 0.5, z: cz, rot: rng() * Math.PI, span: archSpan, height: archHeight };
+    for (const side of [-1, 1]) {
+      const x = arch.x + Math.cos(arch.rot) * side * arch.span * 0.5;
+      const z = arch.z - Math.sin(arch.rot) * side * arch.span * 0.5;
+      colliders.push({ x, y: arch.y + arch.height / 2, z, r: 1.5, h: arch.height / 2 });
+    }
+    reserved.push({ x: cx, z: cz });
+    arches.push(arch);
+    return arch;
+  };
+
+  // Home ruin north of spawn, a drowned temple to the east and a spire field to the south-west.
+  buildRuin(-6, -22, 11, 15, 9, 11);
+  buildRuin(62, -58, 9, 13, 11, 13);
+  buildRuin(-58, 62, 7, 9, 8, 10);
 
   const rocks: Rock[] = [];
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < Math.round(104 * density); i++) {
     const p = inBasin(rng, 4);
-    if (tooClose(p.x, p.z, reserved, 9)) continue;
+    if (tooClose(p.x, p.z, reserved, 12)) continue;
     const scale = rng() < 0.2 ? range(rng, 3.2, 5.5) : range(rng, 1, 2.8);
     const y = terrain.heightAt(p.x, p.z) - scale * 0.25;
     rocks.push({ x: p.x, y, z: p.z, scale, stretch: range(rng, 0.55, 1), rot: range(rng, 0, Math.PI * 2), seed: Math.floor(rng() * 1e6) });
@@ -101,7 +113,7 @@ export function generateLayout(terrain: Terrain, seed = 42): ReefLayout {
       });
     }
   }
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < Math.round(140 * density); i++) {
     const p = inBasin(rng, 3);
     corals.push({
       kind: kinds[Math.floor(rng() * kinds.length)], x: p.x, y: terrain.heightAt(p.x, p.z) - 0.1, z: p.z,
@@ -110,33 +122,38 @@ export function generateLayout(terrain: Terrain, seed = 42): ReefLayout {
   }
 
   const kelp: Kelp[] = [];
-  const kelpForests = [{ x: 34, z: -30 }, { x: -38, z: 20 }, { x: 30, z: 38 }, { x: -40, z: -40 }];
+  const kelpForests = [
+    { x: 34, z: -30 }, { x: -38, z: 20 }, { x: 30, z: 38 }, { x: -40, z: -40 },
+    { x: 80, z: -78 }, { x: -82, z: -66 }, { x: 86, z: 72 }, { x: -74, z: 86 }, { x: 2, z: -96 },
+  ];
   for (const f of kelpForests) {
-    for (let i = 0; i < 38; i++) {
-      const x = f.x + range(rng, -10, 10);
-      const z = f.z + range(rng, -10, 10);
+    for (let i = 0; i < Math.round(28 * density); i++) {
+      const x = clampBasin(f.x + range(rng, -11, 11), 3);
+      const z = clampBasin(f.z + range(rng, -11, 11), 3);
       kelp.push({ x, z, y: terrain.heightAt(x, z) - 0.2, height: range(rng, 12, 26), phase: range(rng, 0, Math.PI * 2) });
     }
   }
 
   const seagrass: ReefLayout['seagrass'] = [];
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < Math.round(1800 * density); i++) {
     const cx = range(rng, -WORLD.halfSize, WORLD.halfSize);
     const cz = range(rng, -WORLD.halfSize, WORLD.halfSize);
     seagrass.push({ x: cx, z: cz, y: terrain.heightAt(cx, cz) - 0.05, rot: range(rng, 0, Math.PI), scale: range(rng, 0.5, 1.4) });
   }
 
-  const crystals: Crystal[] = [];
-  for (let i = 0; i < 9; i++) {
-    const a = range(rng, 0, Math.PI * 2);
-    const x = ruinCenter.x + Math.cos(a) * range(rng, 3, 10);
-    const z = ruinCenter.z + Math.sin(a) * range(rng, 3, 10);
-    crystals.push({ x, z, y: terrain.heightAt(x, z) - 0.3, scale: range(rng, 0.6, 1.8), hue: range(rng, 0.45, 0.58) });
+  for (const ruin of reserved) {
+    for (let i = 0; i < 8; i++) {
+      const a = range(rng, 0, Math.PI * 2);
+      const x = ruin.x + Math.cos(a) * range(rng, 3, 11);
+      const z = ruin.z + Math.sin(a) * range(rng, 3, 11);
+      crystals.push({ x, z, y: terrain.heightAt(x, z) - 0.3, scale: range(rng, 0.6, 1.8), hue: range(rng, 0.45, 0.58) });
+    }
   }
 
   const vents = [
-    { x: 22, z: -8 }, { x: -24, z: 34 }, { x: 8, z: 44 },
+    { x: 22, z: -8 }, { x: -24, z: 34 }, { x: 8, z: 44 }, { x: 70, z: 12 },
+    { x: -66, z: -18 }, { x: 44, z: 74 }, { x: -34, z: -82 }, { x: 92, z: -34 },
   ].map((v) => ({ ...v, y: terrain.heightAt(v.x, v.z) }));
 
-  return { rocks, corals, kelp, seagrass, columns, arch, crystals, vents, colliders };
+  return { rocks, corals, kelp, seagrass, columns, arches, crystals, vents, colliders };
 }

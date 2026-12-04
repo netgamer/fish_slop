@@ -1,9 +1,19 @@
 import { WORLD } from './config';
 import { createNoise2D, fbm } from './noise';
 
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const smooth = (a: number, b: number, x: number) => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+
 /**
  * Sea-floor height field. Evaluated once into a grid; gameplay and rendering
  * both sample the grid bilinearly so a height query is O(1).
+ *
+ * The basin is a shallow reef shelf (10–16 m below the surface line) cut by a
+ * winding canyon (≈110 m) and a broad abyssal basin (≈190 m) in the north-east,
+ * ringed by a wall that rises past the surface.
  */
 export class Terrain {
   readonly size: number;
@@ -25,21 +35,36 @@ export class Terrain {
     }
   }
 
-  /** Analytic shape: rolling dunes inside a superellipse bowl whose walls rise past the basin edge. */
+  /** Analytic shape: reef shelf, canyon, abyssal basin and the outer rim. */
   private static shape(
     noise: (x: number, y: number) => number,
     detail: (x: number, y: number) => number,
     x: number,
     z: number,
   ): number {
-    const dunes = fbm(noise, x * 0.018, z * 0.018, 4) * 3.2 + 2.6;
-    const ripples = Math.sin(x * 0.55 + fbm(detail, x * 0.05, z * 0.05, 2) * 6) * 0.12;
+    // Reef shelf: rolling sand 25–31 m below the waterline.
+    const shelf = 25 + fbm(noise, x * 0.012, z * 0.012, 4) * 5;
+    const ripples = Math.sin(x * 0.55 + fbm(detail, x * 0.05, z * 0.05, 2) * 6) * 0.1;
+
+    // A canyon winds west→e ast across the southern shelf and drops to ≈112 m depth.
+    const axis = z + 52 - Math.sin(x * 0.016) * 26;
+    const canyonT = Math.exp(-Math.pow(axis / 15, 2));
+    const canyonFloor = -84 + fbm(detail, x * 0.03, z * 0.03, 3) * 9;
+
+    // The abyssal basin in the north-east bottoms out at ≈190 m depth.
+    const bd = Math.hypot((x - 62) * 0.9, (z + 70) * 1.05);
+    const basinT = 1 - smooth(20, 52, bd);
+    const basinFloor = -154 + fbm(detail, x * 0.025 + 4, z * 0.025, 3) * 12;
+
+    // Outer rim: a superellipse bowl whose walls rise past the surface.
     const r = Math.pow(Math.pow(Math.abs(x), 4) + Math.pow(Math.abs(z), 4), 0.25);
-    const wallT = Math.min(1, Math.max(0, (r - (WORLD.halfSize - 10)) / 34));
-    const wall = wallT * wallT * (3 - 2 * wallT) * 44 + fbm(detail, x * 0.06, z * 0.06, 3) * 5 * wallT;
-    // A shallow trench curving through the basin gives the floor a landmark.
-    const trench = -2.2 * Math.exp(-Math.pow((z - Math.sin(x * 0.04) * 16 + 14) / 7, 2)) * (1 - wallT);
-    return Math.max(0, dunes + ripples + wall + trench);
+    const wallT = smooth(WORLD.halfSize - 16, WORLD.halfSize + 34, r);
+
+    let y = shelf + ripples;
+    y += (canyonFloor - y) * smooth(0.05, 0.85, canyonT) * (1 - wallT);
+    y += (basinFloor - y) * basinT * (1 - wallT);
+    y += wallT * wallT * (3 - 2 * wallT) * 54;
+    return y;
   }
 
   heightAt(x: number, z: number): number {

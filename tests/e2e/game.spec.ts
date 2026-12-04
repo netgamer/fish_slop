@@ -19,7 +19,7 @@ type Hook = {
   };
   mode: string;
   shopOpen: boolean;
-  night: boolean;
+  depth: number;
 };
 
 /** Runs `fn` in the page with the game hook as its argument. */
@@ -44,7 +44,7 @@ function trackErrors(page: Page): string[] {
 }
 
 async function dive(page: Page): Promise<void> {
-  await page.goto(URL);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
   const btn = page.locator('#btn-dive');
   await expect(btn).toBeEnabled();
   await btn.click();
@@ -53,13 +53,15 @@ async function dive(page: Page): Promise<void> {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(URL);
+  // The font CDN is not reachable from CI; block it so 'load' never waits on it.
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
 });
 
 test('title screen loads the 3D reef without errors', async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto(URL);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#logo')).toHaveText(/fish\s*slop/i);
   await expect(page.locator('#btn-dive')).toHaveText('Dive in');
   await expect.poll(() => hook(page, (h) => h.mode)).toBe('title');
@@ -158,8 +160,6 @@ test('progress and settings survive a reload', async ({ page }) => {
   await page.keyboard.press('KeyB');
   await page.locator('button[data-fish="clown"]').click();
   await page.keyboard.press('Escape');
-  await page.keyboard.press('KeyN');
-  expect(await hook(page, (h) => h.night)).toBe(true);
   const fish = await hook(page, (h) => h.sim.fish.length);
   // Pausing forces a save.
   await page.keyboard.press('Escape');
@@ -169,7 +169,6 @@ test('progress and settings survive a reload', async ({ page }) => {
   await expect(page.locator('#btn-dive')).toHaveText('Continue dive');
   await expect(page.locator('#save-note')).toContainText(`${fish} fish`);
   await expect(page.locator('#btn-new')).toBeVisible();
-  expect(await hook(page, (h) => h.night)).toBe(true);
   expect(await hook(page, (h) => h.sim.fish.length)).toBe(fish);
 });
 
@@ -201,6 +200,20 @@ test('the Veilfin appears and sonar reveals it', async ({ page }) => {
 test.describe('touch controls', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 414, height: 820 } });
 
+  test('only feed, ping and boost sit on the right', async ({ page }) => {
+    await dive(page);
+    await expect(page.locator('.tbtn')).toHaveCount(3);
+    await expect(page.locator('.tbtn.feed')).toBeVisible();
+    await expect(page.locator('.tbtn.sonar')).toBeVisible();
+    await expect(page.locator('.tbtn.boost')).toBeVisible();
+    await expect(page.locator('.tbtn[data-hold="rise"], .tbtn[data-hold="dive"]')).toHaveCount(0);
+    // The dock is a normal tap target on touch too.
+    await page.locator('#btn-dock').tap();
+    await expect(page.locator('#shop')).toBeVisible();
+    await page.locator('#btn-shop-close').tap();
+    await expect(page.locator('#shop')).toBeHidden();
+  });
+
   test('stick steers and the feed button drops food', async ({ page }) => {
     await dive(page);
     await expect(page.locator('#stick')).toBeVisible();
@@ -220,5 +233,25 @@ test.describe('touch controls', () => {
     await page.waitForTimeout(600);
     await feed.dispatchEvent('pointerup', { pointerId: 8, pointerType: 'touch' });
     await expect.poll(() => hook(page, (h) => h.sim.stats.pelletsDropped)).toBeGreaterThan(0);
+  });
+
+  test('a drag tilts the camera and the stick then follows it downward', async ({ page }) => {
+    await dive(page);
+    // Drag down on open water: the camera tilts toward the sea floor.
+    await page.mouse.move(320, 240);
+    await page.mouse.down();
+    await page.mouse.move(320, 340, { steps: 8 });
+    await page.mouse.up();
+    const before = await hook(page, (h) => h.sim.sub.pos.y);
+
+    const box = (await page.locator('#stick').boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    await page.locator('#stick').dispatchEvent('pointerdown', { pointerId: 11, clientX: cx, clientY: cy, pointerType: 'touch', isPrimary: true });
+    await page.locator('#stick').dispatchEvent('pointermove', { pointerId: 11, clientX: cx, clientY: cy - 55, pointerType: 'touch' });
+    await page.waitForTimeout(1400);
+    await page.locator('#stick').dispatchEvent('pointerup', { pointerId: 11, pointerType: 'touch' });
+    const after = await hook(page, (h) => h.sim.sub.pos.y);
+    expect(after).toBeLessThan(before - 2);
   });
 });

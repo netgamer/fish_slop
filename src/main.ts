@@ -14,7 +14,7 @@ import { bindTouch } from './ui/touch';
 
 type Mode = 'title' | 'playing' | 'paused';
 
-interface Settings { night: boolean; muted: boolean }
+interface Settings { muted: boolean }
 
 const el = <T extends HTMLElement>(id: string): T => {
   const e = document.getElementById(id);
@@ -34,9 +34,9 @@ function loadSettings(): Settings {
   try {
     const raw = storage()?.getItem(STORAGE_KEYS.settings);
     const s = raw ? (JSON.parse(raw) as Partial<Settings>) : {};
-    return { night: s.night === true, muted: s.muted === true };
+    return { muted: s.muted === true };
   } catch {
-    return { night: false, muted: false };
+    return { muted: false };
   }
 }
 
@@ -66,8 +66,9 @@ function pickQuality(software: boolean): Quality {
   const q = new URLSearchParams(location.search).get('quality');
   if (q === 'low' || q === 'high') return q;
   if (software) return 'low';
-  const coarse = window.matchMedia('(pointer: coarse)').matches;
-  return coarse && (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'high';
+  // Phones get the light path by default: no post-processing, smaller shadow set.
+  if (window.matchMedia('(pointer: coarse)').matches) return 'low';
+  return (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'high';
 }
 
 function boot(): void {
@@ -80,7 +81,8 @@ function boot(): void {
   }
 
   const terrain = new Terrain();
-  const layout = generateLayout(terrain);
+  // Phones draw a lighter reef at the same size: same map, fewer props per hectare.
+  const layout = generateLayout(terrain, 42, window.matchMedia('(pointer: coarse)').matches ? 0.55 : 1);
   const store = createLocalStore(STORAGE_KEYS.save, storage());
   const saved = store.load();
   let sim = saved ? Sim.fromSave(terrain, layout.colliders, saved) : Sim.newGame(terrain, layout.colliders);
@@ -89,10 +91,10 @@ function boot(): void {
   const canvas = el<HTMLCanvasElement>('scene');
   const scale = Number(new URLSearchParams(location.search).get('scale'));
   const world = new World(canvas, terrain, layout, pickQuality(gl.software), scale >= 0.2 && scale <= 2 ? scale : undefined);
-  world.setNight(settings.night);
   const audio = new Audio();
   audio.setMuted(settings.muted);
   const hud = new Hud();
+  const touchUI = window.matchMedia('(pointer: coarse)').matches;
 
   let mode: Mode = 'title';
   let time = 0;
@@ -162,8 +164,13 @@ function boot(): void {
     mode = 'playing';
     input.enabled = true;
     if (!returning) {
-      hud.toast('Hold <b>Space</b> to drop food. Hungry fish come to you.', '', 6000);
-      window.setTimeout(() => hud.toast('Drag to look around. <b>E</b> / <b>Q</b> to rise and dive.', '', 5000), 2500);
+      if (touchUI) {
+        hud.toast('Hold <b>Feed</b> to drop food. Hungry fish come to you.', '', 6500);
+        window.setTimeout(() => hud.toast('Drag the water to look up or down, then push the <b>stick</b> to climb or dive.', '', 6000), 2600);
+      } else {
+        hud.toast('Hold <b>Space</b> to drop food. Hungry fish come to you.', '', 6000);
+        window.setTimeout(() => hud.toast('Drag to look around. <b>E</b> / <b>Q</b> to rise and dive.', '', 5000), 2500);
+      }
     } else {
       hud.toast(`Welcome back. ${sim.fish.length} fish are waiting.`);
     }
@@ -232,19 +239,10 @@ function boot(): void {
   el('btn-dock').addEventListener('click', () => (shop.isOpen ? closeShop() : openShop()));
   el('btn-pause').addEventListener('click', pause);
 
-  const nightBtn = el('btn-night');
   const soundBtn = el('btn-sound');
   const syncToggles = () => {
-    nightBtn.setAttribute('aria-pressed', String(settings.night));
-    nightBtn.setAttribute('aria-label', settings.night ? 'Switch to day' : 'Switch to night');
     soundBtn.classList.toggle('muted', settings.muted);
     soundBtn.setAttribute('aria-label', settings.muted ? 'Unmute sound' : 'Mute sound');
-  };
-  const toggleNight = () => {
-    settings.night = !settings.night;
-    world.setNight(settings.night);
-    saveSettings(settings);
-    syncToggles();
   };
   const toggleMute = () => {
     settings.muted = !settings.muted;
@@ -252,7 +250,6 @@ function boot(): void {
     saveSettings(settings);
     syncToggles();
   };
-  nightBtn.addEventListener('click', toggleNight);
   soundBtn.addEventListener('click', toggleMute);
   syncToggles();
 
@@ -268,13 +265,19 @@ function boot(): void {
         else if (mode === 'playing') pause();
         else if (mode === 'paused') resume();
         break;
-      case 'night': if (mode !== 'title') toggleNight(); break;
       case 'mute': toggleMute(); break;
       case 'sonar': input.queueSonar(); break;
     }
   };
   const input = new Input(canvas, onAction, (dx, dy) => world.cam.orbit(dx, dy), (d) => world.cam.zoom(d));
   bindTouch(input, () => input.queueSonar());
+
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    console.warn('[fishslop] E_WEBGL_CONTEXT_LOST');
+    el('gfx-lost').hidden = false;
+  });
+  el('btn-gfx-reload').addEventListener('click', () => location.reload());
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -302,7 +305,7 @@ function boot(): void {
         world.burstAt(sim.sub.pos, 6);
         if (!tips.shopHinted && sim.coins >= sim.priceOf('clown')) {
           tips.shopHinted = true;
-          hud.toast('You can afford a new fish. Open <b>the dock</b> with <b>B</b>.', '', 5000);
+          hud.toast(touchUI ? 'You can afford a new fish. Tap <b>the dock</b>.' : 'You can afford a new fish. Open <b>the dock</b> with <b>B</b>.', '', 5000);
         }
         break;
       }
@@ -317,7 +320,7 @@ function boot(): void {
       case 'sonar': audio.sonar(); break;
       case 'veilfin-appear':
         audio.veilfin();
-        hud.toast('Something pale is circling the reef. Ping sonar with <b>F</b> to see it.', 'phosphor', 6000);
+        hud.toast(touchUI ? 'Something pale is circling the reef. Tap <b>Ping</b> to see it.' : 'Something pale is circling the reef. Ping sonar with <b>F</b> to see it.', 'phosphor', 6000);
         break;
       case 'veilfin-fed':
         hud.toast(`The Veilfin took the food and left a pearl worth <b>${VEILFIN.reward}</b>.`, 'legend', 6000);
@@ -357,7 +360,9 @@ function boot(): void {
     time += dt;
     acc += dt;
     while (acc >= SIM.step) {
-      const inp = mode === 'playing' ? input.poll(world.cam.yaw, (x, y) => world.cam.orbit(x, y), SIM.step) : idle;
+      const inp = mode === 'playing'
+        ? input.poll(world.cam.yaw, world.cam.pitch, (x, y) => world.cam.orbit(x, y), SIM.step)
+        : idle;
       sim.step(inp, SIM.step, mode !== 'playing');
       acc -= SIM.step;
     }
@@ -391,8 +396,8 @@ function boot(): void {
     get shopOpen() { return shop.isOpen; },
     get quality() { return world.quality; },
     get render() { return world.stats; },
-    get night() { return world.isNight; },
     get world() { return world; },
+    get input() { return input; },
   };
 }
 

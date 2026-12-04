@@ -23,9 +23,9 @@ Panels are `rgba(4, 20, 28, 0.74)` with a 1px phosphor hairline at 16% and a bac
 - **Body:** Instrument Sans 400–600. Buttons, toasts and descriptions.
 - **Readouts:** Martian Mono 400–500, uppercase, tracked +0.14em. Labels, depth and heading.
 
-## Scene palette (day → night)
+## Scene palette (shelf → abyss)
 
-Fog `#0c5063 → #03101b`, surface `#7fe3ec → #1d4a6e`, sun `#dffcff → #9cc4ff`. At night, corals fluoresce, 18% of the marine snow becomes bioluminescent plankton, the sub's headlamps take over, and bloom strengthens.
+Depth drives the palette instead of a day/night switch. Shelf fog `#0c5063`, surface `#7fe3ec`, sun `#dffcff`; by 150 m the fog reaches `#01060b`, the hemisphere light drops to a cold ember, caustics are gone, corals and crystals glow, and the sub's headlamp plus a soft halo carry the view.
 
 ## Rules
 

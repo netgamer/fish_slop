@@ -1,4 +1,4 @@
-import { FISH, SONAR, TIERS } from '../core/config';
+import { FISH, SONAR, TIERS, WORLD } from '../core/config';
 import { tierProgress } from '../core/economy';
 import type { Sim } from '../core/sim';
 
@@ -76,7 +76,7 @@ export class Hud {
     this.text(this.sonarState, cd > 0 ? `Recharging ${cd.toFixed(1)} s` : 'Ready');
     this.sonarState.classList.toggle('cooling', cd > 0);
 
-    this.text(this.depth, `${Math.max(0, Math.round(40 - sim.sub.pos.y))} m`);
+    this.text(this.depth, `${Math.max(0, Math.round(WORLD.surfaceY - sim.sub.pos.y))} m`);
     const deg = ((-sim.sub.heading * 180) / Math.PI + 360) % 360;
     this.text(this.heading, `${String(Math.round(deg) % 360).padStart(3, '0')}°`);
   }
@@ -237,6 +237,16 @@ class Scope {
       ctx.globalAlpha = f.highlight > 0 ? 1 : 0.45;
       ctx.beginPath();
       ctx.arc(p.x, p.y, f.highlight > 0 ? 2.6 : 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Megafauna: large, slow blips so a whale reads as something worth following.
+    for (const m of sim.megafauna) {
+      const p = toScope(m.pos.x, m.pos.z);
+      if (p.d > range) continue;
+      ctx.fillStyle = '#8fd8ff';
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, m.kind === 'whale' ? 4 : m.kind === 'manta' ? 3.2 : 2.6, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;

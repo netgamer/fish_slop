@@ -8,7 +8,7 @@ It's an original take on the idea behind Theo's (t3.gg) one-shot "Fishslop" demo
 
 ![Title](docs/screens/01-title.png)
 ![Residents](docs/screens/07-residents.png)
-![Night](docs/screens/06-night.png)
+
 ![The dock](docs/screens/05-shop.png)
 
 ## How to play
@@ -22,11 +22,10 @@ It's an original take on the idea behind Theo's (t3.gg) one-shot "Fishslop" demo
 | `Shift` | Boost |
 | Drag, or arrow keys | Look around. Mouse wheel zooms |
 | `B` | Open the dock (shop) |
-| `N` | Toggle day / night |
 | `M` | Mute |
 | `Esc` | Pause |
 
-On touch screens you get a virtual stick plus Rise, Dive, Boost, Ping and Feed buttons.
+On touch screens a floating stick sits under your left thumb and three keys sit under the right: **Feed** (hold), **Ping** and **Boost**. Drag open water to tilt the camera; pushing the stick forward then climbs or dives with your view, so there is no separate rise/dive button. The map runs from a sunlit reef shelf down a canyon to an abyssal basin 190 m below, where the sub's lamp is the only light and whales, sharks and mantas cross the dark.
 
 **The loop:** hungry fish gather in front of the sub. Fed fish drop coins (bronze, silver, gold, pearl) that sink to the sand. Swim close and the magnet pulls them in. Every third meal, a fish grows, and bigger fish pay more. Starving fish go grey and stop paying, but they never die. Spend coins at the dock on new species and sub parts (propeller, food hopper, coin magnet, sonar array). Reef value unlocks tiers, from Tide pool up to Abyssal wonder, and each tier puts new species on sale. The goal is the legendary Slopfish.
 

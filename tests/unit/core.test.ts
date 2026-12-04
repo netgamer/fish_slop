@@ -102,10 +102,17 @@ describe('world generation', () => {
     expect(Math.abs(n(10.5, -3.3))).toBeLessThanOrEqual(1.01);
   });
 
-  it('terrain forms a bowl: edges tower over the centre', () => {
-    const t = new Terrain(7, 190, 100);
-    expect(t.heightAt(0, 0)).toBeLessThan(10);
-    expect(t.heightAt(90, 90)).toBeGreaterThan(t.heightAt(0, 0) + 20);
+  it('terrain forms a bowl: reef shelf, deep basin, towering rim', () => {
+    const t = new Terrain(7, 300, 160);
+    const shelf = t.heightAt(0, 0);
+    expect(shelf).toBeGreaterThan(15);
+    expect(shelf).toBeLessThan(35);
+    // The abyssal basin north-east of the reef is far below the shelf…
+    expect(t.heightAt(62, -70)).toBeLessThan(shelf - 120);
+    // …the canyon cuts across the south…
+    expect(t.heightAt(0, -52)).toBeLessThan(shelf - 40);
+    // …and the rim rises well above the waterline.
+    expect(t.heightAt(145, 145)).toBeGreaterThan(shelf + 25);
   });
 
   it('layout is deterministic and keeps the spawn clear', () => {

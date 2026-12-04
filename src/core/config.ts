@@ -5,16 +5,16 @@
 
 export const WORLD = {
   /** Half-extent of the playable basin on X and Z (metres). */
-  halfSize: 62,
+  halfSize: 110,
   /** Terrain mesh size; larger than the basin so walls read as a bowl. */
-  terrainSize: 190,
+  terrainSize: 300,
   terrainSegments: 220,
   surfaceY: 40,
   /** Minimum clearance the sub and fish keep above the sea floor. */
   floorClearance: 1.4,
   /** Maximum height fish and the sub may reach below the surface. */
-  ceilingY: 35,
-  spawn: { x: 0, y: 12, z: 18 },
+  ceilingY: 36.5,
+  spawn: { x: 0, y: 34, z: 18 },
 } as const;
 
 export const SIM = {
@@ -86,18 +86,18 @@ export const COIN = {
 } as const;
 
 export const SONAR = {
-  cooldown: 5.5,
-  speed: 34,
-  range: 70,
-  highlightTime: 5,
+  cooldown: 6,
+  speed: 62,
+  range: 150,
+  highlightTime: 6,
   /** Passive range shown on the scope without pinging. */
-  passiveRange: 22,
+  passiveRange: 46,
 } as const;
 
 export const VEILFIN = {
   /** Seconds between appearances, randomised by ±40%. */
   interval: 55,
-  visibleTime: 38,
+  visibleTime: 52,
   reward: 250,
   /** A pinged Veilfin must be within this distance of a pellet to take it. */
   eatRadius: 1.6,

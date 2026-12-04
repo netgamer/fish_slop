@@ -34,7 +34,12 @@
             <div><dt><kbd>Shift</kbd></dt><dd>Boost</dd></div>
             <div><dt><kbd>Drag</kbd></dt><dd>Look around</dd></div>
             <div><dt><kbd>B</kbd></dt><dd>The dock</dd></div>
-            <div><dt><kbd>N</kbd></dt><dd>Day, night</dd></div>
+          </dl>
+          <dl class="keys touch-keys">
+            <div><dt><span class="tap-hint">◉</span></dt><dd>Left thumb: steer</dd></div>
+            <div><dt><span class="tap-hint">✦</span></dt><dd>Right thumb: feed, ping, boost</dd></div>
+            <div><dt><span class="tap-hint">↕</span></dt><dd>Drag the water to look up or down, then push the stick to climb or dive</dd></div>
+            <div><dt><span class="tap-hint">⌂</span></dt><dd>The dock: buy fish and sub parts</dd></div>
           </dl>
         </div>
         <p id="webgl-error" class="webgl-error" role="alert" hidden>
@@ -61,9 +66,6 @@
             </div>
           </div>
           <div class="toolbar">
-            <button id="btn-night" class="icon-btn" type="button" aria-label="Switch to night" title="Day / night (N)">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg>
-            </button>
             <button id="btn-sound" class="icon-btn" type="button" aria-label="Mute sound" title="Sound (M)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" /><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /></svg>
             </button>
@@ -98,14 +100,12 @@
           <button id="btn-dock" class="btn dock" type="button">The dock <kbd>B</kbd></button>
         </footer>
 
-        <div id="touch" class="touch" aria-hidden="true">
+        <div id="touch" class="touch">
           <div id="stick" class="stick"><i id="stick-knob"></i></div>
           <div class="touch-buttons">
-            <button type="button" class="tbtn" data-hold="rise">Rise</button>
-            <button type="button" class="tbtn" data-hold="dive">Dive</button>
-            <button type="button" class="tbtn" data-hold="boost">Boost</button>
-            <button type="button" class="tbtn sonar" data-tap="sonar">Ping</button>
-            <button type="button" class="tbtn feed" data-hold="feed">Feed</button>
+            <button type="button" class="tbtn boost" data-hold="boost" aria-label="Boost">Boost</button>
+            <button type="button" class="tbtn sonar" data-tap="sonar" aria-label="Sonar ping">Ping</button>
+            <button type="button" class="tbtn feed" data-hold="feed" aria-label="Drop food">Feed</button>
           </div>
         </div>
       </div>
@@ -143,6 +143,15 @@
           <p class="fine">Progress saves in this browser every few seconds. <a href="https://github.com/vasu-devs/FishSlop_Opus5.5" target="_blank" rel="noopener">Source on GitHub</a></p>
         </div>
       </section>
+    </div>
+
+    <div id="gfx-lost" class="gfx-lost" hidden>
+      <div class="gfx-card panel">
+        <p class="eyebrow">Sonar glitch</p>
+        <h2>The reef went dark</h2>
+        <p>The graphics context was lost — usually a sign the browser ran short on memory.</p>
+        <button id="btn-gfx-reload" class="btn primary" type="button">Reload the reef</button>
+      </div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

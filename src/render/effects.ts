@@ -137,7 +137,7 @@ export class Effects {
       depthWrite: false,
       blending: AdditiveBlending,
       side: DoubleSide,
-      uniforms: { uNight: globalUniforms.uNight, uTime: globalUniforms.uTime, uColor: { value: new Color('#ff8fe0') } },
+      uniforms: { uDepth: globalUniforms.uDepth, uTime: globalUniforms.uTime, uColor: { value: new Color('#ff8fe0') } },
       vertexShader: /* glsl */ `
         varying vec3 vN; varying vec3 vV; varying float vY;
         void main() {
@@ -148,12 +148,12 @@ export class Effects {
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uNight; uniform float uTime; uniform vec3 uColor;
+        uniform float uDepth; uniform float uTime; uniform vec3 uColor;
         varying vec3 vN; varying vec3 vV; varying float vY;
         void main() {
           float rim = pow(clamp(1.0 - abs(dot(vN, vV)), 0.0, 1.0), 1.8);
           float veins = 0.7 + 0.3 * sin(atan(vN.x, vN.z) * 16.0);
-          float a = (rim * 0.8 + 0.12) * veins * (0.45 + uNight * 0.9);
+          float a = (rim * 0.8 + 0.12) * veins * (0.35 + uDepth * 1.2);
           gl_FragColor = vec4(uColor * a, a);
         }`,
     });
@@ -163,7 +163,7 @@ export class Effects {
     for (let i = 0; i < 9; i++) {
       const root = new Group();
       const mat = this.jellyMat.clone();
-      mat.uniforms.uNight = globalUniforms.uNight;
+      mat.uniforms.uDepth = globalUniforms.uDepth;
       mat.uniforms.uTime = globalUniforms.uTime;
       (mat.uniforms.uColor.value as Color).set(hues[i % hues.length]);
       const bell = new Mesh(bellGeo, mat);

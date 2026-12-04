@@ -1,6 +1,6 @@
 import type { SimInput } from '../core/sim';
 
-export type Action = 'shop' | 'pause' | 'night' | 'mute' | 'sonar';
+export type Action = 'shop' | 'pause' | 'mute' | 'sonar';
 
 /**
  * Keyboard, mouse and touch folded into one SimInput. Discrete actions
@@ -15,10 +15,10 @@ export class Input {
   private dragPointer = -1;
   enabled = false;
   /** Virtual stick / buttons written by the touch UI. */
-  readonly touch = { x: 0, y: 0, rise: 0, feed: false, boost: false };
+  readonly touch = { x: 0, y: 0, feed: false, boost: false };
 
   constructor(
-    surface: HTMLElement,
+    private readonly surface: HTMLElement,
     private readonly onAction: (a: Action) => void,
     private readonly onOrbit: (dx: number, dy: number) => void,
     private readonly onZoom: (d: number) => void,
@@ -35,6 +35,8 @@ export class Input {
       if (this.enabled) this.onZoom(e.deltaY);
     }, { passive: false });
     surface.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Android Chrome long-press menu and double-tap zoom never belong here.
+    surface.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
   }
 
   private isTyping(e: KeyboardEvent): boolean {
@@ -54,7 +56,6 @@ export class Input {
     switch (k) {
       case 'KeyB': this.onAction('shop'); break;
       case 'Escape': case 'KeyP': this.onAction('pause'); break;
-      case 'KeyN': this.onAction('night'); break;
       case 'KeyM': this.onAction('mute'); break;
       case 'KeyF': case 'KeyR':
         if (this.enabled) this.sonarQueued = true;
@@ -67,11 +68,14 @@ export class Input {
   };
 
   private readonly pointerDown = (e: PointerEvent) => {
-    if (!this.enabled || e.pointerType === 'touch' && this.dragPointer !== -1) return;
+    if (!this.enabled) return;
+    // Touch: the first finger on open water steers the camera, later fingers are the stick/buttons.
+    if (e.pointerType === 'touch' && this.dragPointer !== -1) return;
     this.dragging = true;
     this.dragPointer = e.pointerId;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
+    try { this.surface.setPointerCapture(e.pointerId); } catch { /* mouse pointer already captured elsewhere */ }
   };
 
   private readonly pointerMove = (e: PointerEvent) => {
@@ -96,29 +100,32 @@ export class Input {
   clear(): void {
     this.keys.clear();
     this.sonarQueued = false;
-    Object.assign(this.touch, { x: 0, y: 0, rise: 0, feed: false, boost: false });
+    this.dragging = false;
+    this.dragPointer = -1;
+    Object.assign(this.touch, { x: 0, y: 0, feed: false, boost: false });
   }
 
-  poll(cameraYaw: number, arrowOrbit: (dx: number, dy: number) => void, dt: number): SimInput {
+  poll(cameraYaw: number, cameraPitch: number, arrowOrbit: (dx: number, dy: number) => void, dt: number): SimInput {
     const k = this.keys;
     const has = (...codes: string[]) => codes.some((c) => k.has(c));
     let x = (has('KeyD') ? 1 : 0) - (has('KeyA') ? 1 : 0) + this.touch.x;
     let y = (has('KeyW') ? 1 : 0) - (has('KeyS') ? 1 : 0) + this.touch.y;
     const len = Math.hypot(x, y);
     if (len > 1) { x /= len; y /= len; }
-    const rise = Math.max(-1, Math.min(1, (has('KeyE') ? 1 : 0) - (has('KeyQ', 'KeyC', 'ControlLeft') ? 1 : 0) + this.touch.rise));
+    const rise = Math.max(-1, Math.min(1, (has('KeyE') ? 1 : 0) - (has('KeyQ', 'KeyC', 'ControlLeft') ? 1 : 0)));
     // Arrow keys orbit the camera for keyboard-only players.
     const ax = (has('ArrowRight') ? 1 : 0) - (has('ArrowLeft') ? 1 : 0);
     const ay = (has('ArrowDown') ? 1 : 0) - (has('ArrowUp') ? 1 : 0);
     if (ax || ay) arrowOrbit(ax * 260 * dt, ay * 200 * dt);
     const sonar = this.sonarQueued;
     this.sonarQueued = false;
-    if (!this.enabled) return { moveX: 0, moveY: 0, rise: 0, cameraYaw, boost: false, feed: false, sonar: false };
+    if (!this.enabled) return { moveX: 0, moveY: 0, rise: 0, cameraYaw, cameraPitch, boost: false, feed: false, sonar: false };
     return {
       moveX: x,
       moveY: y,
       rise,
       cameraYaw,
+      cameraPitch,
       boost: has('ShiftLeft', 'ShiftRight') || this.touch.boost,
       feed: has('Space') || this.touch.feed,
       sonar,

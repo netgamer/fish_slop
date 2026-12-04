@@ -22,7 +22,8 @@ export class ChaseCamera {
 
   orbit(dx: number, dy: number): void {
     this.yaw -= dx * 0.0055;
-    this.pitch = Math.max(-0.35, Math.min(1.25, this.pitch + dy * 0.0045));
+    // Wide tilt range: looking well up or down is how touch players choose to climb or dive.
+    this.pitch = Math.max(-1.15, Math.min(1.25, this.pitch + dy * 0.0045));
     this.idle = 0;
   }
 

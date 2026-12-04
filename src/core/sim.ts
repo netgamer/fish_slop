@@ -33,6 +33,21 @@ export interface Fish {
   ateAgo: number;
 }
 
+export type MegafaunaKind = 'whale' | 'shark' | 'manta';
+
+/** Big ambient animals: they cannot be bought or fed, only met and watched. */
+export interface Megafauna {
+  kind: MegafaunaKind;
+  pos: Vector3;
+  vel: Vector3;
+  heading: number;
+  phase: number;
+  wander: Vector3;
+  timer: number;
+  /** Body length in metres, used by the renderer. */
+  size: number;
+}
+
 export interface Pellet { id: number; pos: Vector3; vel: Vector3; age: number; rest: number; dead: boolean }
 export interface Coin { id: number; pos: Vector3; value: number; tier: number; age: number; resting: boolean; highlight: number; spin: number }
 export interface SonarPulse { origin: Vector3; radius: number; range: number }
@@ -59,14 +74,17 @@ export interface SimInput {
   /** Camera-relative stick: x = right, y = forward, each -1..1. */
   moveX: number;
   moveY: number;
+  /** Explicit vertical thrust (keyboard E/Q). */
   rise: number;
   cameraYaw: number;
+  /** Camera tilt; forward on the stick follows it, so looking up climbs. */
+  cameraPitch: number;
   boost: boolean;
   feed: boolean;
   sonar: boolean;
 }
 
-export const idleInput = (): SimInput => ({ moveX: 0, moveY: 0, rise: 0, cameraYaw: 0, boost: false, feed: false, sonar: false });
+export const idleInput = (): SimInput => ({ moveX: 0, moveY: 0, rise: 0, cameraYaw: 0, cameraPitch: 0, boost: false, feed: false, sonar: false });
 
 export type GameEvent =
   | { type: 'coin'; value: number; tier: number }
@@ -102,6 +120,7 @@ export class Sim {
   totalEarned = 0;
   upgrades: Upgrades = emptyUpgrades();
   fish: Fish[] = [];
+  megafauna: Megafauna[] = [];
   pellets: Pellet[] = [];
   coinList: Coin[] = [];
   pulses: SonarPulse[] = [];
@@ -132,6 +151,84 @@ export class Sim {
       vel: new Vector3(), heading: 0, pitch: 0, bank: 0, prop: 0, boosting: false,
     };
     this.hopper = this.hopperCapacity;
+    this.spawnMegafauna();
+  }
+
+  /** Three species, scattered far from the home reef so meeting one is an event. */
+  private spawnMegafauna(): void {
+    const seats: { kind: MegafaunaKind; x: number; z: number; y: number; size: number }[] = [
+      { kind: 'whale', x: -46, z: -34, y: 12, size: 22 },
+      { kind: 'whale', x: 48, z: -66, y: -86, size: 18 },
+      { kind: 'shark', x: 34, z: 26, y: 14, size: 6.5 },
+      { kind: 'shark', x: -72, z: 44, y: 2, size: 5.5 },
+      { kind: 'shark', x: 66, z: -62, y: -58, size: 7 },
+      { kind: 'manta', x: -26, z: 66, y: 16, size: 7 },
+      { kind: 'manta', x: 78, z: -26, y: -34, size: 8 },
+    ];
+    for (const s of seats) {
+      const m: Megafauna = {
+        kind: s.kind,
+        pos: new Vector3(s.x, Math.min(WORLD.ceilingY - 6, Math.max(this.terrain.heightAt(s.x, s.z) + 8, s.y)), s.z),
+        vel: new Vector3(),
+        heading: this.rng() * Math.PI * 2,
+        phase: this.rng() * Math.PI * 2,
+        wander: new Vector3(s.x, s.y, s.z),
+        timer: 0,
+        size: s.size,
+      };
+      this.pickMegaWander(m);
+      this.megafauna.push(m);
+    }
+  }
+
+  private pickMegaWander(m: Megafauna): void {
+    const e = WORLD.halfSize - 18;
+    let x = 0;
+    let z = 0;
+    // Big animals keep clear of the home reef: meeting one should be a trip, not a traffic jam.
+    for (let i = 0; i < 6; i++) {
+      x = (this.rng() * 2 - 1) * e;
+      z = (this.rng() * 2 - 1) * e;
+      if (Math.hypot(x - WORLD.spawn.x, z - WORLD.spawn.z) > 50) break;
+    }
+    const floor = this.terrain.heightAt(x, z);
+    const reach = m.kind === 'whale' ? 110 : m.kind === 'shark' ? 70 : 80;
+    const y = Math.min(WORLD.ceilingY - 6, floor + 8 + this.rng() * reach);
+    m.wander.set(x, y, z);
+    m.timer = 18 + this.rng() * 22;
+  }
+
+  private stepMegafauna(dt: number): void {
+    for (const m of this.megafauna) {
+      m.timer -= dt;
+      if (m.timer <= 0 || m.pos.distanceToSquared(m.wander) < 64) this.pickMegaWander(m);
+      this.tmp.subVectors(m.wander, m.pos);
+      const d = this.tmp.length();
+      if (d > 1e-3) this.tmp.multiplyScalar(1 / d);
+      const speed = m.kind === 'whale' ? 5.2 : m.kind === 'shark' ? 8.5 : 4.6;
+      this.tmp.multiplyScalar(speed);
+      m.vel.lerp(this.tmp, 1 - Math.exp(-0.55 * dt));
+      m.pos.addScaledVector(m.vel, dt);
+      if (m.vel.lengthSq() > 0.04) m.heading = Math.atan2(-m.vel.x, -m.vel.z);
+      const floor = this.terrain.heightAt(m.pos.x, m.pos.z) + m.size * 0.18 + 2;
+      if (m.pos.y < floor) { m.pos.y = floor; m.vel.y = Math.max(0, m.vel.y); }
+      const e = WORLD.halfSize - 12;
+      if (m.pos.x > e) { m.pos.x = e; m.vel.x = Math.min(0, m.vel.x); }
+      if (m.pos.x < -e) { m.pos.x = -e; m.vel.x = Math.max(0, m.vel.x); }
+      if (m.pos.z > e) { m.pos.z = e; m.vel.z = Math.min(0, m.vel.z); }
+      if (m.pos.z < -e) { m.pos.z = -e; m.vel.z = Math.max(0, m.vel.z); }
+      if (m.pos.y > WORLD.ceilingY - 5) m.pos.y = WORLD.ceilingY - 5;
+      // Never swim through the sub (and its camera): hold a respectful distance.
+      this.tmp.subVectors(m.pos, this.sub.pos);
+      const near = this.tmp.length();
+      // Never swim through the sub itself; the renderer hides anything that gets too close to the camera.
+      if (near < 18 && near > 1e-3) {
+        this.tmp.multiplyScalar(1 / near);
+        m.pos.copy(this.sub.pos).addScaledVector(this.tmp, 18);
+        m.vel.addScaledVector(this.tmp, 3);
+      }
+      m.phase += dt * (m.kind === 'shark' ? 1.4 : 0.55);
+    }
   }
 
   /** A fresh reef: a small school of tetras and a pair of clownfish. */
@@ -245,6 +342,7 @@ export class Sim {
     this.time += dt;
     if (!attract) this.stats.playTime += dt;
     this.stepSub(input, dt);
+    this.stepMegafauna(dt);
     this.stepFeeding(input, dt);
     this.stepPellets(dt);
     this.stepFish(dt);
@@ -257,15 +355,18 @@ export class Sim {
     const sub = this.sub;
     const thrust = SUB.thrust * (1 + SUB.thrustPerLevel * this.upgrades.propeller) * (input.boost ? SUB.boostMultiplier : 1);
     // Rotate the camera-relative stick into world space (camera looks down -Z at yaw 0).
+    // The camera's tilt feeds the vertical part, so pushing forward while looking up climbs.
     const sin = Math.sin(input.cameraYaw);
     const cos = Math.cos(input.cameraYaw);
-    let mx = input.moveX * cos - input.moveY * sin;
-    let mz = -input.moveX * sin - input.moveY * cos;
-    const len = Math.hypot(mx, mz);
-    if (len > 1) { mx /= len; mz /= len; }
+    const cosPitch = Math.cos(input.cameraPitch);
+    let mx = (input.moveX * cos - input.moveY * sin) * cosPitch;
+    let mz = (-input.moveX * sin - input.moveY * cos) * cosPitch;
+    let my = -input.moveY * Math.sin(input.cameraPitch);
+    const len = Math.hypot(mx, my, mz);
+    if (len > 1) { mx /= len; my /= len; mz /= len; }
     sub.vel.x += mx * thrust * dt;
     sub.vel.z += mz * thrust * dt;
-    sub.vel.y += input.rise * SUB.verticalThrust * (input.boost ? 1.4 : 1) * dt;
+    sub.vel.y += (my * thrust * 0.8 + input.rise * SUB.verticalThrust * (input.boost ? 1.4 : 1)) * dt;
     const damp = Math.exp(-SUB.drag * dt);
     sub.vel.multiplyScalar(damp);
     sub.boosting = input.boost && len > 0.1;

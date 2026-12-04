@@ -20,19 +20,30 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); }
+html { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; }
 body {
+  margin: 0;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--ink);
   color: var(--foam);
   font: 15px/1.45 var(--font-body);
   -webkit-font-smoothing: antialiased;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   touch-action: none;
+  overscroll-behavior: none;
+  /* Android/iOS: never let a swipe become a pull-to-refresh or rubber-band scroll. */
+  position: fixed;
+  inset: 0;
 }
 
-#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh; display: block; touch-action: none; }
 #app { position: fixed; inset: 0; pointer-events: none; }
-#app > * { pointer-events: auto; }
+/* Only full screens take input; the HUD stays click-through so drags reach the water. */
+#app > .screen, #app > .shop { pointer-events: auto; }
 [hidden] { display: none !important; }
 
 button { font: inherit; color: inherit; }
@@ -106,7 +117,7 @@ kbd {
 #btn-sound.muted .wave { display: none; }
 
 /* ---------- title ---------- */
-.screen { position: fixed; inset: 0; }
+.screen { position: fixed; inset: 0; height: 100dvh; }
 .title {
   display: flex;
   align-items: flex-end;
@@ -359,28 +370,171 @@ kbd {
 .fine a { color: var(--phosphor); }
 
 /* ---------- touch ---------- */
+:root {
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
 .touch { display: none; }
+.touch-keys { display: none; }
+.tap-hint {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  color: var(--phosphor);
+  font: 600 14px/1 var(--font-body);
+}
+
 @media (pointer: coarse) {
-  .touch { display: block; position: absolute; inset: auto 0 0 0; height: 0; }
+  .touch { display: block; position: absolute; inset: 0; pointer-events: none; }
+  .touch > * { pointer-events: auto; }
+
+  /* Floating stick: rests bottom-left, follows the thumb that lands in the left water. */
   .stick {
     position: fixed;
-    left: calc(var(--gutter) + 8px);
-    bottom: calc(var(--gutter) + 8px);
+    left: calc(var(--gutter) + var(--safe-l) + 4px);
+    bottom: calc(var(--gutter) + var(--safe-b) + 4px);
     width: 128px;
     height: 128px;
     border-radius: 50%;
     border: 1px solid var(--line-strong);
-    background: rgba(4, 20, 28, 0.45);
+    background: radial-gradient(circle at 50% 50%, rgba(4, 20, 28, 0.32) 0%, rgba(4, 20, 28, 0.58) 100%);
+    box-shadow: 0 6px 22px -10px rgba(0, 0, 0, 0.8), inset 0 0 24px rgba(156, 255, 176, 0.06);
     touch-action: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
-  .stick i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(234, 244, 241, 0.2); border: 1px solid var(--foam); }
-  .touch-buttons { position: fixed; right: var(--gutter); bottom: var(--gutter); display: grid; grid-template-columns: repeat(2, 64px); gap: 8px; }
-  .tbtn { appearance: none; height: 52px; border-radius: 14px; border: 1px solid var(--line-strong); background: rgba(4, 20, 28, 0.6); font: 600 12px/1 var(--font-body); touch-action: none; }
-  .tbtn.feed { grid-column: span 2; height: 60px; background: rgba(255, 107, 74, 0.85); color: var(--ink); border: 0; }
+  .stick::before, .stick::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    background: rgba(156, 255, 176, 0.28);
+  }
+  .stick::before { width: 30px; height: 1px; transform: translate(-50%, -50%); }
+  .stick::after { width: 1px; height: 30px; transform: translate(-50%, -50%); }
+  .stick.active { border-color: var(--phosphor); background-color: rgba(12, 42, 48, 0.55); }
+  .stick i {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 56px;
+    height: 56px;
+    margin: -28px 0 0 -28px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, rgba(234, 244, 241, 0.5), rgba(234, 244, 241, 0.16));
+    border: 1px solid rgba(234, 244, 241, 0.85);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    transition: transform 0.06s linear;
+  }
+
+  /* Right thumb: Feed is the big key; Boost and Ping sit above it. */
+  .touch-buttons {
+    position: fixed;
+    right: calc(var(--gutter) + var(--safe-r));
+    bottom: calc(var(--gutter) + var(--safe-b));
+    display: grid;
+    grid-template-columns: repeat(2, 64px);
+    grid-template-rows: 54px 54px 76px;
+    gap: 8px;
+  }
+  .tbtn {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 100%;
+    border-radius: 14px;
+    border: 1px solid var(--line-strong);
+    background: rgba(4, 20, 28, 0.66);
+    color: var(--foam);
+    font: 600 12px/1.15 var(--font-body);
+    letter-spacing: 0.02em;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    backdrop-filter: blur(8px);
+    transition: transform 0.08s ease, background-color 0.1s ease;
+  }
+  .tbtn.boost { color: #bfe8ff; border-color: rgba(140, 210, 255, 0.4); }
   .tbtn.sonar { color: var(--phosphor); }
-  .tbtn.held { background: rgba(156, 255, 176, 0.25); }
-  .hud-bottom .gauges { display: none; }
+  .tbtn.feed {
+    grid-column: span 2;
+    height: 76px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font: 700 17px/1 var(--font-body);
+    background: linear-gradient(180deg, #ff7d5e 0%, #ec5a39 100%);
+    color: #2a0a03;
+    border: 0;
+    box-shadow: 0 10px 24px -10px rgba(255, 107, 74, 0.8);
+  }
+  .tbtn.feed::after {
+    content: 'HOLD';
+    font: 500 8px/1 var(--font-mono);
+    letter-spacing: 0.18em;
+    opacity: 0.66;
+  }
+  .tbtn.held { transform: scale(0.95); background-color: rgba(156, 255, 176, 0.3); }
+  .tbtn.feed.held { background: #ff9a80; }
+  .tbtn.sonar.held { background: rgba(156, 255, 176, 0.35); box-shadow: 0 0 18px rgba(156, 255, 176, 0.6); }
+
   .keys { display: none; }
+  .touch-keys { display: grid; grid-template-columns: repeat(2, auto); gap: 12px 22px; margin-top: 26px; }
+  .touch-keys div { display: flex; align-items: flex-start; gap: 8px; max-width: 190px; }
+  .touch-keys dt { margin: 0; }
+  .touch-keys dd { margin: 0; font-size: 11.5px; line-height: 1.35; color: var(--silt); }
+
+  /* Compact instruments: coins stay top-left, radar top-right, dock and hopper on the left rail. */
+  .purse { padding: 8px 14px 6px; }
+  .coins { font-size: 32px; }
+  .toolbar { gap: 6px; }
+  .icon-btn { width: 36px; height: 36px; }
+  .scope-wrap { position: fixed; top: calc(var(--gutter) + var(--safe-t) + 50px); right: calc(var(--gutter) + var(--safe-r)); left: auto; width: 116px; }
+  .scope { width: 116px; height: 116px; }
+  .scope-read { font-size: 8.5px; padding: 4px 8px; gap: 6px; }
+  .toasts { top: calc(var(--gutter) + var(--safe-t) + 200px); width: min(90vw, 420px); }
+  .toast { font-size: 13px; padding: 8px 14px; }
+
+  .hud-bottom { left: 0; right: 0; bottom: 0; }
+  .hud-bottom .dock {
+    position: fixed;
+    top: calc(var(--gutter) + var(--safe-t) + 94px);
+    left: calc(var(--gutter) + var(--safe-l));
+    margin: 0;
+    padding: 9px 14px;
+    font-size: 12.5px;
+  }
+  .hud-bottom .dock kbd { display: none; }
+
+  /* The hopper is worth watching while feeding: keep it as a slim strip on the left rail. */
+  .hud-bottom .gauges {
+    display: block;
+    position: fixed;
+    top: calc(var(--gutter) + var(--safe-t) + 138px);
+    left: calc(var(--gutter) + var(--safe-l));
+    margin: 0;
+    padding: 8px 10px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    backdrop-filter: blur(10px);
+  }
+  .hud-bottom .gauge { min-width: 0; gap: 6px; }
+  .hud-bottom .gauge:nth-child(2) { display: none; }
+  .hud-bottom .gauge .label { font-size: 8px; letter-spacing: 0.1em; }
+  .hud-bottom .gauge .label kbd { display: none; }
+  .hud-bottom .cells { width: 128px; }
+  .hud-bottom .cells i { height: 8px; }
+
+  /* Keep the notch from eating the coin purse or the pause key. */
+  .hud-top { top: calc(var(--gutter) + var(--safe-t)); left: calc(var(--gutter) + var(--safe-l)); right: calc(var(--gutter) + var(--safe-r)); }
 }
 
 /* ---------- small screens ---------- */
@@ -393,17 +547,52 @@ kbd {
   .scope { height: 150px; }
   .keys { grid-template-columns: repeat(2, auto); }
   .title { background: linear-gradient(0deg, rgba(3, 14, 20, 0.92) 0%, rgba(3, 14, 20, 0.35) 70%); }
+  .title-inner { padding-bottom: clamp(4px, 2vh, 24px); }
 }
 
-/* Touch layout comes last so it wins over the width breakpoint above. */
+/* Touch rules come last so they win over the width breakpoint above. */
 @media (pointer: coarse) {
-  .scope-wrap { position: fixed; top: calc(var(--gutter) + 58px); right: var(--gutter); left: auto; width: 116px; }
+  .scope-wrap { width: 116px; }
   .scope { width: 116px; height: 116px; }
-  .scope-read { font-size: 8.5px; padding: 4px 8px; gap: 6px; }
-  .toasts { top: calc(var(--gutter) + 200px); }
-  .hud-bottom .dock { position: fixed; top: calc(var(--gutter) + 104px); left: var(--gutter); margin: 0; padding: 10px 16px; font-size: 13px; }
-  .hud-bottom .dock kbd { display: none; }
+  .title { align-items: flex-end; padding-top: calc(var(--gutter) + var(--safe-t)); }
+  .logo { font-size: clamp(52px, 17vw, 150px); margin-bottom: 12px; line-height: 0.82; }
+  .pitch { font-size: 14.5px; margin-bottom: 18px; max-width: 34em; }
+  .title-actions { gap: 10px; }
+  .btn { padding: 12px 20px; font-size: 14px; }
 }
+
+/* ---------- landscape phones ---------- */
+@media (pointer: coarse) and (orientation: landscape) {
+  .logo { font-size: clamp(44px, 10vh, 84px); margin-bottom: 6px; }
+  .pitch { display: none; }
+  .touch-keys { grid-template-columns: repeat(2, auto); gap: 8px 18px; margin-top: 16px; }
+  .touch-keys div:nth-child(n + 3) { display: none; }
+  .touch-keys dd { font-size: 11px; }
+  .title-inner { padding-bottom: 0; }
+  .title-actions .btn { padding: 11px 18px; }
+
+  .purse { padding: 6px 12px 4px; }
+  .coins { font-size: 26px; }
+  .hud-bottom .dock { top: calc(var(--gutter) + var(--safe-t) + 84px); padding: 7px 12px; font-size: 11.5px; }
+  .hud-bottom .gauges { top: calc(var(--gutter) + var(--safe-t) + 122px); padding: 6px 8px; }
+  .hud-bottom .cells { width: 108px; }
+  .hud-bottom .cells i { height: 6px; }
+  .scope-wrap { top: calc(var(--gutter) + var(--safe-t) + 48px); width: 96px; }
+  .scope { width: 96px; height: 96px; }
+  .scope-read { font-size: 7.5px; padding: 3px 6px; }
+  .toasts { top: auto; bottom: calc(var(--gutter) + var(--safe-b) + 6px); width: min(52vw, 420px); }
+
+  .stick { width: 112px; height: 112px; }
+  .stick i { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
+  .touch-buttons { grid-template-columns: repeat(2, 58px); grid-template-rows: 48px 48px 62px; gap: 7px; }
+  .tbtn.feed { height: 62px; font-size: 15px; }
+}
+
+/* ---------- graphics context loss ---------- */
+.gfx-lost { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(2, 8, 12, 0.82); backdrop-filter: blur(6px); padding: var(--gutter); }
+.gfx-card { padding: 26px; max-width: 360px; background: var(--panel-solid); }
+.gfx-card h2 { font: 900 34px/1 var(--font-display); text-transform: uppercase; margin: 0 0 12px; }
+.gfx-card p { margin: 0 0 18px; color: var(--silt); font-size: 13.5px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

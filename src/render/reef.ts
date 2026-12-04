@@ -276,7 +276,7 @@ export class Reef {
           alphaTest: kind === 'fan' ? 0.4 : 0,
           transparent: false,
         }),
-        { sway, nightGlow: 0.45, nearFade: true, key: kind },
+        { sway, deepGlow: 0.55, nearFade: true, key: kind },
       );
       for (let v = 0; v < 3; v++) {
         const mine = list.filter((_, i) => i % 3 === v);
@@ -304,7 +304,7 @@ export class Reef {
     kelpGeo.translate(0, 0.5, 0);
     const kelpMat = applyWorldFx(
       new MeshStandardMaterial({ color: '#8c9a3a', roughness: 0.7, side: DoubleSide, alphaMap: kelpTexture(), alphaTest: 0.5, emissive: new Color('#1c2a08') }),
-      { sway: 1.7, nightGlow: 0.1, nearFade: true, key: 'kelp' },
+      { sway: 1.7, deepGlow: 0.2, nearFade: true, key: 'kelp' },
     );
     const kelp = new InstancedMesh(kelpGeo, kelpMat, layout.kelp.length);
     layout.kelp.forEach((k, i) => {
@@ -353,35 +353,37 @@ export class Reef {
       m.receiveShadow = shadows;
       this.group.add(m);
     }
-    const a = layout.arch;
-    const archShape = new Shape();
-    const half = a.span / 2 + 1.2;
-    archShape.moveTo(-half, 0);
-    archShape.lineTo(-half, a.height - half * 0.2);
-    archShape.absarc(0, a.height - half * 0.2, half, Math.PI, 0, true);
-    archShape.lineTo(half, 0);
-    archShape.lineTo(half - 2.2, 0);
-    archShape.lineTo(half - 2.2, a.height - half * 0.2);
-    archShape.absarc(0, a.height - half * 0.2, half - 2.2, 0, Math.PI, false);
-    archShape.lineTo(-half + 2.2, 0);
-    archShape.closePath();
-    const archGeo = new ExtrudeGeometry(archShape, { depth: 2, bevelEnabled: true, bevelSize: 0.15, bevelThickness: 0.15, bevelSegments: 1, curveSegments: 24 });
-    archGeo.translate(0, 0, -1);
-    const archMesh = new Mesh(stoneColors(ensureAttrs(archGeo), 77), stoneMat);
-    archMesh.position.set(a.x, a.y, a.z);
-    archMesh.rotation.y = a.rot;
-    archMesh.castShadow = shadows;
-    archMesh.receiveShadow = shadows;
-    this.group.add(archMesh);
+    const a = layout.arches[0];
+    for (const a of layout.arches) {
+      const archShape = new Shape();
+      const half = a.span / 2 + 1.2;
+      archShape.moveTo(-half, 0);
+      archShape.lineTo(-half, a.height - half * 0.2);
+      archShape.absarc(0, a.height - half * 0.2, half, Math.PI, 0, true);
+      archShape.lineTo(half, 0);
+      archShape.lineTo(half - 2.2, 0);
+      archShape.lineTo(half - 2.2, a.height - half * 0.2);
+      archShape.absarc(0, a.height - half * 0.2, half - 2.2, 0, Math.PI, false);
+      archShape.lineTo(-half + 2.2, 0);
+      archShape.closePath();
+      const archGeo = new ExtrudeGeometry(archShape, { depth: 2, bevelEnabled: true, bevelSize: 0.15, bevelThickness: 0.15, bevelSegments: 1, curveSegments: 24 });
+      archGeo.translate(0, 0, -1);
+      const archMesh = new Mesh(stoneColors(ensureAttrs(archGeo), 77), stoneMat);
+      archMesh.position.set(a.x, a.y, a.z);
+      archMesh.rotation.y = a.rot;
+      archMesh.castShadow = shadows;
+      archMesh.receiveShadow = shadows;
+      this.group.add(archMesh);
 
-    const plaza = new Mesh(
-      new CircleGeometry(11, 64),
-      applyWorldFx(new MeshStandardMaterial({ map: mosaicTexture(), roughness: 0.75 })),
-    );
-    plaza.rotation.x = -Math.PI / 2;
-    plaza.position.set(a.x, a.y + 0.62, a.z);
-    plaza.receiveShadow = shadows;
-    this.group.add(plaza);
+      const plaza = new Mesh(
+        new CircleGeometry(11, 64),
+        applyWorldFx(new MeshStandardMaterial({ map: mosaicTexture(), roughness: 0.75 })),
+      );
+      plaza.rotation.x = -Math.PI / 2;
+      plaza.position.set(a.x, a.y + 0.62, a.z);
+      plaza.receiveShadow = shadows;
+      this.group.add(plaza);
+    }
 
     for (let i = 0; i < 5; i++) {
       const drum = new Mesh(stoneColors(ensureAttrs(new CylinderGeometry(0.8, 0.8, range(rng, 1.4, 2.6), 20)), 50 + i), stoneMat);
@@ -422,9 +424,10 @@ export class Reef {
     }
   }
 
-  update(time: number, night: number): void {
-    this.crystalMat.emissiveIntensity = 1.2 + Math.sin(time * 1.3) * 0.3 + night * 1.2;
-    this.ruinLight.intensity = 22 + night * 50 + Math.sin(time * 1.3) * 5;
+  update(time: number, depth: number): void {
+    // Crystals and the ruin lamp become the only light down there.
+    this.crystalMat.emissiveIntensity = 1.2 + Math.sin(time * 1.3) * 0.3 + depth * 2.6;
+    this.ruinLight.intensity = 22 + depth * 110 + Math.sin(time * 1.3) * 5;
     void globalUniforms;
   }
 }

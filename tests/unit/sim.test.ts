@@ -13,6 +13,27 @@ function run(sim: Sim, seconds: number, input: Partial<SimInput> = {}): void {
   for (let i = 0; i < steps; i++) sim.step(inp, SIM.step);
 }
 
+describe('megafauna', () => {
+  it('places whale, shark and manta away from the home reef', () => {
+    const sim = Sim.newGame(terrain, [], 41);
+    const kinds = new Set(sim.megafauna.map((m) => m.kind));
+    expect(kinds.has('whale')).toBe(true);
+    expect(kinds.has('shark')).toBe(true);
+    expect(kinds.has('manta')).toBe(true);
+    for (const m of sim.megafauna) expect(Math.hypot(m.pos.x, m.pos.z)).toBeGreaterThan(20);
+  });
+
+  it('swims without sinking into the sea floor', () => {
+    const sim = Sim.newGame(terrain, [], 42);
+    run(sim, 30);
+    for (const m of sim.megafauna) {
+      expect(m.pos.y).toBeGreaterThanOrEqual(terrain.heightAt(m.pos.x, m.pos.z) - 0.001);
+      expect(Math.abs(m.pos.x)).toBeLessThanOrEqual(WORLD.halfSize);
+      expect(Math.abs(m.pos.z)).toBeLessThanOrEqual(WORLD.halfSize);
+    }
+  });
+});
+
 describe('new game', () => {
   it('starts with a small reef, starting coins and a full hopper', () => {
     const sim = Sim.newGame(terrain, layout.colliders, 1);
@@ -28,6 +49,21 @@ describe('submarine', () => {
     const z0 = sim.sub.pos.z;
     run(sim, 1, { moveY: 1, cameraYaw: 0 });
     expect(sim.sub.pos.z).toBeLessThan(z0 - 3); // camera at yaw 0 looks down -Z
+  });
+
+  it('climbs when the camera looks up and the stick is pushed forward', () => {
+    const sim = Sim.newGame(terrain, [], 31);
+    sim.sub.pos.set(62, -100, -70); // deep in the abyssal basin, far from the ceiling
+    const y0 = sim.sub.pos.y;
+    run(sim, 1.5, { moveY: 1, cameraYaw: 0, cameraPitch: -0.9 });
+    expect(sim.sub.pos.y).toBeGreaterThan(y0 + 4);
+  });
+
+  it('dives when the camera looks down', () => {
+    const sim = Sim.newGame(terrain, [], 32);
+    const y0 = sim.sub.pos.y;
+    run(sim, 1.5, { moveY: 1, cameraYaw: 0, cameraPitch: 0.9 });
+    expect(sim.sub.pos.y).toBeLessThan(y0 - 3);
   });
 
   it('boost goes further than cruising', () => {

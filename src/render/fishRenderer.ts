@@ -42,7 +42,7 @@ vState = aState;
 
 const FRAG_PARS = /* glsl */ `
 uniform float uTime;
-uniform float uNight;
+uniform float uDepth;
 uniform vec3 uBody;
 uniform vec3 uBelly;
 uniform vec3 uAccent;
@@ -65,7 +65,7 @@ if (uPattern < 0.5) {
   float band = (1.0 - smoothstep(0.014, 0.032, abs(fy - 0.02 + fz * 0.05))) * smoothstep(0.34, 0.12, abs(fz + 0.02));
   fcol = mix(fcol, vec3(0.85, 0.12, 0.2), smoothstep(-0.02, -0.3, fz) * smoothstep(0.02, -0.12, fy) * 0.9);
   fcol = mix(fcol, uAccent, band);
-  femis = band * (0.7 + uNight * 2.0);
+  femis = band * (0.7 + uDepth * 2.2);
 } else if (uPattern < 1.5) {
   float b = 0.0;
   float edge = 0.0;
@@ -125,9 +125,9 @@ diffuseColor.rgb = fcol;
 `;
 
 const FRAG_EMISSIVE = /* glsl */ `
-totalEmissiveRadiance += fcol * femis * (0.35 + uNight * 0.9);
+totalEmissiveRadiance += fcol * femis * (0.35 + uDepth * 1.1);
 totalEmissiveRadiance += vec3(0.45, 1.0, 0.62) * pow(fres, 1.6) * min(vState.y, 1.0) * 1.6;
-totalEmissiveRadiance += vec3(0.35, 0.75, 0.85) * pow(fres, 3.0) * 0.18 * (1.0 - uNight * 0.6);
+totalEmissiveRadiance += vec3(0.35, 0.75, 0.85) * pow(fres, 3.0) * 0.18 * (1.0 - uDepth * 0.45);
 `;
 
 function fishMaterial(sp: Species, ghost: boolean): MeshStandardMaterial {
@@ -150,7 +150,7 @@ function fishMaterial(sp: Species, ghost: boolean): MeshStandardMaterial {
     uGlow: { value: sp.glow },
   };
   mat.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    Object.assign(shader.uniforms, uniforms, { uTime: globalUniforms.uTime, uNight: globalUniforms.uNight });
+    Object.assign(shader.uniforms, uniforms, { uTime: globalUniforms.uTime, uDepth: globalUniforms.uDepth });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT_BODY}`);

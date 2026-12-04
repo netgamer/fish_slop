@@ -11,7 +11,7 @@ const UnderwaterShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: globalUniforms.uTime,
-    uNight: globalUniforms.uNight,
+    uDepth: globalUniforms.uDepth,
     uRes: { value: new Vector2(1, 1) },
     uHit: { value: 0 },
   },
@@ -19,7 +19,7 @@ const UnderwaterShader = {
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime; uniform float uNight; uniform vec2 uRes; uniform float uHit;
+    uniform sampler2D tDiffuse; uniform float uTime; uniform float uDepth; uniform vec2 uRes; uniform float uHit;
     varying vec2 vUv;
     void main() {
       vec2 uv = vUv;
@@ -36,7 +36,7 @@ const UnderwaterShader = {
       col = mix(col * vec3(0.9, 1.02, 1.08), col * vec3(1.05, 1.0, 0.94), smoothstep(0.2, 0.9, l));
       col *= mix(0.5, 1.0, smoothstep(0.98, 0.32, r));
       float g = fract(sin(dot(uv * uRes + fract(uTime) * 91.0, vec2(12.9898, 78.233))) * 43758.5453);
-      col += (g - 0.5) * (0.02 + uNight * 0.015);
+      col += (g - 0.5) * (0.02 + uDepth * 0.03);
       // Belt and braces: never let a stray NaN/inf reach the screen.
       col = clamp(col, 0.0, 64.0);
       if (any(isnan(col))) col = vec3(0.0);
@@ -66,9 +66,9 @@ export class Post {
     (this.underwater.uniforms.uRes.value as Vector2).set(w * pixelRatio, h * pixelRatio);
   }
 
-  setNight(night: number): void {
-    this.bloom.strength = 0.5 + night * 0.45;
-    this.bloom.threshold = 0.82 - night * 0.3;
+  setDepth(depth: number): void {
+    this.bloom.strength = 0.5 + depth * 0.5;
+    this.bloom.threshold = 0.82 - depth * 0.3;
   }
 
   render(): void {

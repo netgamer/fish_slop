@@ -9,17 +9,20 @@ import type { Terrain } from '../core/terrain';
 import { applyWorldFx, globalUniforms } from './shared';
 import { dotTexture, rippleNormalTexture, sandTexture } from './textures';
 
-/** Day and night palettes. Everything that changes with the day/night switch is interpolated from these. */
+/**
+ * Two ends of the water column. The scene is interpolated between them by the
+ * sub's depth: bright reef shelf above, near-black abyss below.
+ */
 export const PALETTE = {
-  day: {
+  shelf: {
     fog: new Color('#0c5063'), deep: new Color('#02141d'), surface: new Color('#7fe3ec'),
     hemiSky: new Color('#8fe6f0'), hemiGround: new Color('#12303a'), sun: new Color('#dffcff'),
-    fogDensity: 0.0185, sunIntensity: 2.6, hemiIntensity: 1.25,
+    fogDensity: 0.0098, sunIntensity: 2.6, hemiIntensity: 1.2,
   },
-  night: {
-    fog: new Color('#03101b'), deep: new Color('#010509'), surface: new Color('#1d4a6e'),
-    hemiSky: new Color('#2a4f7a'), hemiGround: new Color('#050b12'), sun: new Color('#9cc4ff'),
-    fogDensity: 0.024, sunIntensity: 0.45, hemiIntensity: 0.55,
+  abyss: {
+    fog: new Color('#01060b'), deep: new Color('#000204'), surface: new Color('#061320'),
+    hemiSky: new Color('#0b2233'), hemiGround: new Color('#000000'), sun: new Color('#0b2a44'),
+    fogDensity: 0.034, sunIntensity: 0.08, hemiIntensity: 0.42,
   },
 };
 
@@ -33,16 +36,17 @@ export class Environment {
   private readonly raysMat: ShaderMaterial;
   private readonly snowMat: ShaderMaterial;
   private readonly tmpColor = new Color();
+  private readonly bg = new Color();
 
   constructor(scene: Scene, terrain: Terrain, shadows: boolean) {
-    this.fog = new FogExp2(PALETTE.day.fog.getHex(), PALETTE.day.fogDensity);
+    this.fog = new FogExp2(PALETTE.shelf.fog.getHex(), PALETTE.shelf.fogDensity);
     scene.fog = this.fog;
-    scene.background = PALETTE.day.fog.clone();
+    scene.background = this.bg;
 
-    this.hemi = new HemisphereLight(PALETTE.day.hemiSky, PALETTE.day.hemiGround, PALETTE.day.hemiIntensity);
+    this.hemi = new HemisphereLight(PALETTE.shelf.hemiSky, PALETTE.shelf.hemiGround, PALETTE.shelf.hemiIntensity);
     this.group.add(this.hemi);
 
-    this.sun = new DirectionalLight(PALETTE.day.sun, PALETTE.day.sunIntensity);
+    this.sun = new DirectionalLight(PALETTE.shelf.sun, PALETTE.shelf.sunIntensity);
     this.sun.position.copy(globalUniforms.uSunDir.value).multiplyScalar(60);
     if (shadows) {
       this.sun.castShadow = true;
@@ -71,9 +75,9 @@ export class Environment {
       depthWrite: false,
       fog: false,
       uniforms: {
-        uFog: { value: PALETTE.day.fog.clone() },
-        uDeep: { value: PALETTE.day.deep.clone() },
-        uSurface: { value: PALETTE.day.surface.clone() },
+        uFog: { value: PALETTE.shelf.fog.clone() },
+        uDeep: { value: PALETTE.shelf.deep.clone() },
+        uSurface: { value: PALETTE.shelf.surface.clone() },
         uSunDir: globalUniforms.uSunDir,
         uTime: globalUniforms.uTime,
       },
@@ -113,10 +117,10 @@ export class Environment {
       fog: false,
       uniforms: {
         uTime: globalUniforms.uTime,
-        uNight: globalUniforms.uNight,
-        uSurface: { value: PALETTE.day.surface.clone() },
-        uFog: { value: PALETTE.day.fog.clone() },
-        uFogDensity: { value: PALETTE.day.fogDensity },
+        uDepth: globalUniforms.uDepth,
+        uSurface: { value: PALETTE.shelf.surface.clone() },
+        uFog: { value: PALETTE.shelf.fog.clone() },
+        uFogDensity: { value: PALETTE.shelf.fogDensity },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
@@ -126,7 +130,7 @@ export class Environment {
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uTime; uniform float uNight; uniform vec3 uSurface; uniform vec3 uFog; uniform float uFogDensity;
+        uniform float uTime; uniform float uDepth; uniform vec3 uSurface; uniform vec3 uFog; uniform float uFogDensity;
         varying vec3 vWorld;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vnoise(vec2 p) {
@@ -141,7 +145,8 @@ export class Environment {
           float ripple = pow(clamp(1.0 - abs(n * 2.0 - 1.0), 0.0, 1.0), 6.0);
           float window = smoothstep(0.45, 0.95, v.y);
           vec3 col = mix(uFog * 1.4, uSurface * 1.6, window);
-          col += uSurface * ripple * (0.5 + window) * (1.0 - uNight * 0.6);
+          col += uSurface * ripple * (0.5 + window) * (1.0 - uDepth * 0.9);
+          col *= 1.0 - uDepth * 0.82;
           float dist = length(vWorld - cameraPosition);
           float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist * 0.35);
           col = mix(col, uFog, fogF);
@@ -168,7 +173,7 @@ export class Environment {
       fog: false,
       uniforms: {
         uTime: globalUniforms.uTime,
-        uNight: globalUniforms.uNight,
+        uDepth: globalUniforms.uDepth,
         uColor: { value: new Color('#9cf3ff') },
       },
       vertexShader: /* glsl */ `
@@ -183,20 +188,20 @@ export class Environment {
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uTime; uniform float uNight; uniform vec3 uColor;
+        uniform float uTime; uniform float uDepth; uniform vec3 uColor;
         varying float vH; varying vec3 vN; varying vec3 vView; varying float vSeed;
         void main() {
           float edge = pow(clamp(abs(dot(vN, vView)), 0.0, 1.0), 1.6);
           float fade = smoothstep(0.0, 0.85, vH) * (1.0 - smoothstep(0.96, 1.0, vH));
           float flicker = 0.65 + 0.35 * sin(uTime * 0.6 + vSeed * 7.0) * sin(uTime * 0.23 + vSeed * 3.0);
-          float a = edge * fade * flicker * 0.085 * (1.0 - uNight * 0.75);
+          float a = edge * fade * flicker * 0.085 * (1.0 - uDepth * 0.96);
           gl_FragColor = vec4(uColor * a, a);
         }`,
     });
     const geo = new CylinderGeometry(1.2, 4.5, 1, 20, 1, true);
     geo.translate(0, 0.5, 0);
     // Flip uv.y so 1 = top (surface) for the fade.
-    const count = 22;
+    const count = 44;
     const rays = new InstancedMesh(geo, mat, count);
     const rng = createRng(77);
     const m = new Matrix4();
@@ -242,7 +247,7 @@ export class Environment {
       fog: false,
       uniforms: {
         uTime: globalUniforms.uTime,
-        uNight: globalUniforms.uNight,
+        uDepth: globalUniforms.uDepth,
         uCam: { value: new Vector3() },
         uBox: { value: box },
         uMap: { value: dotTexture() },
@@ -263,13 +268,13 @@ export class Environment {
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        uniform sampler2D uMap; uniform float uNight; uniform float uTime;
+        uniform sampler2D uMap; uniform float uDepth; uniform float uTime;
         varying float vAlpha; varying float vSeed;
         void main() {
           float a = texture2D(uMap, gl_PointCoord).a * vAlpha;
           // At night a fraction of the motes are bioluminescent plankton.
-          float glow = step(0.82, vSeed) * uNight * (0.6 + 0.4 * sin(uTime * 2.0 + vSeed * 60.0));
-          vec3 col = mix(vec3(0.75, 0.9, 0.88) * (1.0 - uNight * 0.7), vec3(0.3, 1.0, 0.85) * 2.0, glow);
+          float glow = step(0.78, vSeed) * (0.15 + uDepth * 0.85) * (0.6 + 0.4 * sin(uTime * 2.0 + vSeed * 60.0));
+          vec3 col = mix(vec3(0.75, 0.9, 0.88) * (1.0 - uDepth * 0.55), vec3(0.3, 1.0, 0.85) * 2.0, glow);
           gl_FragColor = vec4(col * a * (0.35 + glow), a);
         }`,
     });
@@ -332,23 +337,24 @@ export class Environment {
     return mesh;
   }
 
-  /** Blend day→night (0..1) and follow the focus point with the shadow frustum and snow volume. */
-  update(night: number, focus: Vector3, camera: Vector3): void {
-    const d = PALETTE.day, n = PALETTE.night;
-    const fog = this.tmpColor.copy(d.fog).lerp(n.fog, night);
+  /** Blend shelf→abyss by depth (0..1) and follow the focus point with the shadow frustum and snow volume. */
+  update(depth: number, focus: Vector3, camera: Vector3): void {
+    const d = PALETTE.shelf, n = PALETTE.abyss;
+    const fog = this.tmpColor.copy(d.fog).lerp(n.fog, depth);
     this.fog.color.copy(fog);
-    this.fog.density = d.fogDensity + (n.fogDensity - d.fogDensity) * night;
+    this.fog.density = d.fogDensity + (n.fogDensity - d.fogDensity) * depth;
+    (this.bg as Color).copy(fog);
     (this.skyMat.uniforms.uFog.value as Color).copy(fog);
-    (this.skyMat.uniforms.uDeep.value as Color).copy(d.deep).lerp(n.deep, night);
-    (this.skyMat.uniforms.uSurface.value as Color).copy(d.surface).lerp(n.surface, night);
-    (this.surfaceMat.uniforms.uSurface.value as Color).copy(d.surface).lerp(n.surface, night);
+    (this.skyMat.uniforms.uDeep.value as Color).copy(d.deep).lerp(n.deep, depth);
+    (this.skyMat.uniforms.uSurface.value as Color).copy(d.surface).lerp(n.surface, depth);
+    (this.surfaceMat.uniforms.uSurface.value as Color).copy(d.surface).lerp(n.surface, depth);
     (this.surfaceMat.uniforms.uFog.value as Color).copy(fog);
     this.surfaceMat.uniforms.uFogDensity.value = this.fog.density;
-    this.hemi.color.copy(d.hemiSky).lerp(n.hemiSky, night);
-    this.hemi.groundColor.copy(d.hemiGround).lerp(n.hemiGround, night);
-    this.hemi.intensity = d.hemiIntensity + (n.hemiIntensity - d.hemiIntensity) * night;
-    this.sun.color.copy(d.sun).lerp(n.sun, night);
-    this.sun.intensity = d.sunIntensity + (n.sunIntensity - d.sunIntensity) * night;
+    this.hemi.color.copy(d.hemiSky).lerp(n.hemiSky, depth);
+    this.hemi.groundColor.copy(d.hemiGround).lerp(n.hemiGround, depth);
+    this.hemi.intensity = d.hemiIntensity + (n.hemiIntensity - d.hemiIntensity) * depth;
+    this.sun.color.copy(d.sun).lerp(n.sun, depth);
+    this.sun.intensity = d.sunIntensity + (n.sunIntensity - d.sunIntensity) * depth;
     // Snap the shadow frustum to whole metres so shadows don't shimmer as the sub moves.
     const fx = Math.round(focus.x), fz = Math.round(focus.z);
     this.sun.target.position.set(fx, 0, fz);

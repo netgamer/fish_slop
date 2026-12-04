@@ -7,9 +7,10 @@ import { ChaseCamera } from './camera';
 import { Effects } from './effects';
 import { Environment } from './environment';
 import { FishRenderer } from './fishRenderer';
+import { MegafaunaRenderer } from './megafauna';
 import { Post } from './post';
 import { Reef } from './reef';
-import { globalUniforms } from './shared';
+import { globalUniforms, setFxQuality } from './shared';
 import { Submarine } from './submarine';
 
 export type Quality = 'high' | 'low';
@@ -23,11 +24,12 @@ export class World {
   private readonly env: Environment;
   private readonly reef: Reef;
   private readonly fish: FishRenderer;
+  private readonly mega: MegafaunaRenderer;
   private readonly sub: Submarine;
   private readonly post: Post | null;
   private pixelRatio: number;
-  private night = 0;
-  private nightTarget = 0;
+  /** 0 at the sunlit shelf, 1 in the abyss. Drives fog, light and the sub's lamp. */
+  private depth = 0;
   private readonly terrain: Terrain;
   private readonly frameTimes: number[] = [];
   private adaptCooldown = 3;
@@ -41,6 +43,7 @@ export class World {
   /** `pixelCap` caps the render resolution (e.g. ?scale=0.4 for software-GL test runs). */
   constructor(canvas: HTMLCanvasElement, terrain: Terrain, layout: ReefLayout, quality: Quality, pixelCap?: number) {
     this.quality = quality;
+    setFxQuality(quality === 'high');
     this.terrain = terrain;
     this.renderer = new WebGLRenderer({ canvas, antialias: quality === 'high', powerPreference: 'high-performance', stencil: false });
     this.renderer.outputColorSpace = SRGBColorSpace;
@@ -56,9 +59,10 @@ export class World {
     this.env = new Environment(this.scene, terrain, shadows);
     this.reef = new Reef(layout, shadows);
     this.fish = new FishRenderer(shadows);
+    this.mega = new MegafaunaRenderer();
     this.sub = new Submarine(shadows);
     this.effects = new Effects(layout);
-    this.scene.add(this.reef.group, this.fish.group, this.sub.root, this.effects.group);
+    this.scene.add(this.reef.group, this.fish.group, this.mega.group, this.sub.root, this.effects.group);
 
     // Scene passes render linear HDR into targets; OutputPass (or the direct render) applies ACES once.
     this.renderer.toneMapping = ACESFilmicToneMapping;
@@ -77,36 +81,33 @@ export class World {
     this.env.setPixelScale(h * this.pixelRatio);
   }
 
-  setNight(on: boolean): void {
-    this.nightTarget = on ? 1 : 0;
-  }
-
-  get isNight(): boolean {
-    return this.nightTarget > 0.5;
-  }
-
   /** Warm up shaders so the first dive does not hitch. */
   compile(): void {
     this.renderer.compile(this.scene, this.cam.camera);
   }
 
   render(sim: Sim, frameDt: number, time: number, attract: boolean): void {
-    this.night += (this.nightTarget - this.night) * Math.min(1, frameDt * 1.5);
+    // Depth darkness eases in between 20 m and 150 m below the surface line.
+    const metres = Math.max(0, WORLD.surfaceY - sim.sub.pos.y);
+    const t = Math.min(1, Math.max(0, (metres - 18) / 130));
+    const target = t * t * (3 - 2 * t);
+    this.depth += (target - this.depth) * Math.min(1, frameDt * 2.2);
     globalUniforms.uTime.value = time;
-    globalUniforms.uNight.value = this.night;
+    globalUniforms.uDepth.value = this.depth;
 
     if (attract) this.cam.attract(time, new Vector3(-4, 10, -14));
     else this.cam.update(sim.sub, this.terrain, frameDt, this.firstFrame);
     this.firstFrame = attract;
 
-    this.env.update(this.night, sim.sub.pos, this.cam.camera.position);
-    this.reef.update(time, this.night);
+    this.env.update(this.depth, sim.sub.pos, this.cam.camera.position);
+    this.reef.update(time, this.depth);
     const vf = sim.veilfin.fish;
     const vfAlpha = vf ? Math.min(1, 0.06 + vf.highlight * 0.5) * Math.max(0, 1 - sim.veilfin.leaving / 4) : 0;
     this.fish.update(sim.fish, vf, vfAlpha, frameDt);
-    this.sub.update(sim.sub, time, this.night);
+    this.sub.update(sim.sub, time, this.depth);
+    this.mega.update(sim, time, this.depth, this.cam.camera.position);
     this.effects.update(sim, frameDt, time, this.height * this.pixelRatio);
-    this.post?.setNight(this.night);
+    this.post?.setDepth(this.depth);
 
     if (this.post) this.post.render();
     else this.renderer.render(this.scene, this.cam.camera);
