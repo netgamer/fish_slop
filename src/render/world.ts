@@ -60,7 +60,7 @@ export class World {
     this.reef = new Reef(layout, shadows);
     this.fish = new FishRenderer(shadows);
     this.mega = new MegafaunaRenderer();
-    this.sub = new Submarine(shadows);
+    this.sub = new Submarine(shadows, quality === 'high');
     this.effects = new Effects(layout);
     this.scene.add(this.reef.group, this.fish.group, this.mega.group, this.sub.root, this.effects.group);
 

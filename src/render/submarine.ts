@@ -25,7 +25,7 @@ export class Submarine {
   private readonly navGreen: MeshStandardMaterial;
   private readonly headlightMat: MeshStandardMaterial;
 
-  constructor(shadows: boolean) {
+  constructor(shadows: boolean, detailed = true) {
     const paint = applyWorldFx(new MeshPhysicalMaterial({ color: '#ff6b4a', roughness: 0.32, metalness: 0.15, clearcoat: 0.8, clearcoatRoughness: 0.2 }));
     const cream = applyWorldFx(new MeshStandardMaterial({ color: '#efe6d2', roughness: 0.45, metalness: 0.1 }));
     const brass = new MeshStandardMaterial({ color: '#d9a441', roughness: 0.28, metalness: 0.95 });
@@ -239,7 +239,7 @@ export class Submarine {
     // A dim lamp behind the hull keeps the sub itself readable in the dark.
     this.fill = new PointLight('#b9d9e4', 0.2, 16, 1.6);
     this.fill.position.set(0, 2.6, 5.5);
-    this.body.add(this.fill);
+    if (detailed) this.body.add(this.fill);
 
     this.body.traverse((o) => {
       if ((o as Mesh).isMesh && o !== this.beam && (o as Mesh).material !== glass) {
@@ -268,6 +268,6 @@ export class Submarine {
     this.headlightMat.emissiveIntensity = 2.5 + depth * 4;
     this.glow.intensity = 0.4 + depth * 1.8;
     this.halo.intensity = 6 + depth * 130;
-    this.fill.intensity = 4 + depth * 90;
+    this.fill.intensity = this.fill.parent ? 4 + depth * 90 : 0;
   }
 }

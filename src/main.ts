@@ -82,7 +82,7 @@ function boot(): void {
 
   const terrain = new Terrain();
   // Phones draw a lighter reef at the same size: same map, fewer props per hectare.
-  const layout = generateLayout(terrain, 42, window.matchMedia('(pointer: coarse)').matches ? 0.55 : 1);
+  const layout = generateLayout(terrain, 42, window.matchMedia('(pointer: coarse)').matches ? 0.45 : 1);
   const store = createLocalStore(STORAGE_KEYS.save, storage());
   const saved = store.load();
   let sim = saved ? Sim.fromSave(terrain, layout.colliders, saved) : Sim.newGame(terrain, layout.colliders);
