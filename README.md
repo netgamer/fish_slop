@@ -2,7 +2,7 @@
 
 A 3D underwater reef-keeping game that runs entirely in the browser. Pilot a bathyscaphe through a sunken ruin, feed the fish, bank the coins they drop, grow the reef, and ping sonar to catch the Veilfin, a pale fish nothing else can see.
 
-It's an original take on the idea behind Theo's (t3.gg) one-shot "Fishslop" demo: sub, fish, feeding, sonar, 3D aquarium. The code, the reef, the sub, the resident fish, the textures and the audio are new and generated at runtime from code. The three big animals are CC0 models from Quaternius (see Credits).
+It's an original take on the idea behind Theo's (t3.gg) one-shot "Fishslop" demo: sub, fish, feeding, sonar, 3D aquarium. The code, the reef, the sub, the resident fish, the textures and the audio are new and generated at runtime from code. The three big animals are CC0 models from Grab3D and Innerscene (see Credits).
 
 **Play:** https://netgamer.github.io/fish_slop/
 
@@ -13,7 +13,15 @@ It's an original take on the idea behind Theo's (t3.gg) one-shot "Fishslop" demo
 
 ## Credits
 
-Whale, shark and manta ray: **Quaternius — "Animated Fish Bundle"**, released under CC0 1.0 (public domain), downloaded from https://poly.pizza/bundle/Animated-Fish-Bundle-ZkGbjS8m8g. The three `.glb` files live in `public/models/` (whale.glb, shark.glb, manta.glb); each is a skinned low-poly mesh with Quaternius' own `Swim` animation clip, which the renderer drives at a rate that follows how fast the animal is travelling. Everything else — geometry, textures, shading and audio — is generated in code.
+Whale, shark and manta are real CC0 models — smooth, sculpted and textured, because these are the animals you come down here to look at:
+
+| Animal | File | Source | Licence | Triangles |
+|---|---|---|---|---|
+| Humpback whale | `public/models/whale.glb` | **Grab3D — "Humpback Whale"**, https://grab3d.com/models/animals/humpback-whale/ (simplified from the 220k-triangle original) | CC0 1.0 | ~99k |
+| Great white shark | `public/models/shark.glb` | **Grab3D — "Great White Shark"**, https://grab3d.com/models/animals/great-white-shark/ (simplified from the 167k original) | CC0 1.0 | ~83k |
+| Giant manta ray | `public/models/manta.glb` | **Innerscene — "Giant manta ray" (Mobula birostris)**, https://www.innerscene.com/tools/library/3d-parts/giant-manta-ray-006f87da | CC0 1.0 | ~53k |
+
+All three are static meshes with no rig, so the swim is a vertex wave patched onto the material shader: the head holds still while the wave grows toward the tail (whale, shark) or out to the wingtips (manta), and its pace follows how fast the animal is actually travelling. Each animal gets its own material clones, so two whales never swim in lockstep. The downloads were run through glTF-Transform — simplified with meshoptimizer to the triangle counts above, textures resized to a 2K base colour with a 1K normal map — because the originals (11 MB and 9 MB, 4K maps) are far heavier than a browser scene needs. Everything else — geometry, textures, shading and audio — is generated in code.
 
 ## How to play
 

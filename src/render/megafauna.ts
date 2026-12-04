@@ -1,20 +1,28 @@
 import {
-  AnimationClip, AnimationMixer, Box3, Group, Mesh, MeshStandardMaterial, Object3D, Vector3,
+  Box3, Group, Matrix4, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, Vector3,
+  type BufferGeometry, type IUniform, type Material,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Megafauna, MegafaunaKind, Sim } from '../core/sim';
 
 /**
- * Whale, shark and manta use real assets instead of primitives: Quaternius'
- * low-poly CC0 "Animated Fish Bundle" (one skinned mesh and a hand-keyed Swim
- * clip per animal, ~500 triangles each). Each animal gets its own skeleton and
- * mixer, plays the clip at a rate that follows how fast it is actually
- * travelling, and banks into turns — the same read the resident fish get from
- * their shader wave, but from the models' own bones.
+ * Whale, shark and manta are real assets: a scanned-sculpt humpback and great
+ * white from Grab3D, and an authored giant manta from Innerscene, all CC0. They
+ * are smooth, textured meshes of ~56k-121k triangles, so from a few metres away
+ * the skin reads as skin — throat grooves, barnacle scars, gill slits, the manta's
+ * white shoulder patches — instead of flat low-poly facets.
+ *
+ * None of them ships a rig, so the swim is a vertex wave patched onto the
+ * material: the head stays put, the wave grows toward the tail (whale, shark) or
+ * out to the wingtips (manta), and its speed follows how fast the animal is
+ * actually travelling. Every animal still gets its own material clones, so two
+ * whales never share a phase.
  *
  * Assets: public/models/{whale,shark,manta}.glb
- * Source: https://poly.pizza/bundle/Animated-Fish-Bundle-ZkGbjS8m8g (Quaternius, CC0)
+ * Whale, shark: Grab3D, CC0 1.0 — https://grab3d.com/models/animals/humpback-whale/
+ *                                            https://grab3d.com/models/animals/great-white-shark/
+ * Manta: Innerscene 3D Parts Library, CC0 1.0 — https://www.innerscene.com/tools/library/3d-parts/giant-manta-ray-006f87da
  */
 
 const MODEL_FILE: Record<MegafaunaKind, string> = {
@@ -23,21 +31,51 @@ const MODEL_FILE: Record<MegafaunaKind, string> = {
   manta: 'models/manta.glb',
 };
 
-/** How the clip is paced, and how hard the body rolls, per species. */
-const TUNING: Record<MegafaunaKind, { swimRate: number; roll: number; cruise: number }> = {
-  whale: { swimRate: 0.55, roll: 0.045, cruise: 5.2 },
-  shark: { swimRate: 1.2, roll: 0.06, cruise: 8.5 },
-  manta: { swimRate: 0.7, roll: 0.035, cruise: 4.6 },
+interface Tuning {
+  /** Swim-wave phase per second at cruising speed. */
+  beat: number;
+  /** Phase the wave covers from head to tail, in radians. */
+  wave: number;
+  /** Moving amplitude: fraction of body length (whale, shark) or half-span (manta). */
+  amp: number;
+  /** How hard the body rolls into a turn. */
+  roll: number;
+  /** Speed that counts as cruising, m/s. */
+  cruise: number;
+}
+
+const TUNING: Record<MegafaunaKind, Tuning> = {
+  whale: { beat: 1.35, wave: 4.6, amp: 0.032, roll: 0.045, cruise: 5.2 },
+  shark: { beat: 2.9, wave: 5.6, amp: 0.05, roll: 0.06, cruise: 8.5 },
+  manta: { beat: 1.5, wave: 4.2, amp: 0.17, roll: 0.035, cruise: 4.6 },
 };
 
+/** Nose-first along +Z once loaded; the world's forward is -Z. */
+const FACING_Y = Math.PI;
+
 interface Asset {
+  /** Flat group of meshes, transforms baked, nose at +Z, model space untouched. */
   scene: Object3D;
-  clip: AnimationClip | null;
-  /** Body extent along the model's own Z (nose at +Z, tail at -Z). */
+  /** Body length along Z, in model units. */
   length: number;
-  /** Wingtip-to-wingtip extent: the dimension that reads as size for a ray. */
+  /** Wingspan along X. */
   span: number;
+  /** Bounds centre, subtracted when an animal is scaled into place. */
   center: Vector3;
+  /** Nose position along Z, for the swim wave. */
+  noseZ: number;
+  /** Half wingspan, for the manta's flap. */
+  halfSpan: number;
+}
+
+interface SwimUniforms {
+  uSwim: IUniform<number>;
+  uAmp: IUniform<number>;
+  uWave: IUniform<number>;
+  uExtent: IUniform<number>;
+  uOrigin: IUniform<number>;
+  uRim: IUniform<number>;
+  uRimColor: IUniform<Vector3>;
 }
 
 interface Actor {
@@ -45,11 +83,30 @@ interface Actor {
   root: Group;
   /** Roll and bob only: heading lives on `root`, the pose on `tilt`. */
   tilt: Group;
-  mixer: AnimationMixer | null;
   mats: MeshStandardMaterial[];
+  swim: SwimUniforms;
+  /** Phase accumulator: advanced by the beat and the animal's real speed. */
+  phase: number;
   lastHeading: number;
   bank: number;
 }
+
+const FISH_SWIM = /* glsl */ `
+  float s = clamp((uOrigin - position.z) / uExtent, 0.0, 1.0);
+  float w = pow(s, 1.7);
+  float ph = uSwim - s * uWave;
+  transformed.x += sin(ph) * uAmp * w;
+  transformed.y += sin(ph * 0.85 + 1.1) * uAmp * 0.16 * w;
+`;
+
+const MANTA_SWIM = /* glsl */ `
+  float s = clamp(abs(position.x) / uExtent, 0.0, 1.0);
+  float w = pow(s, 1.5);
+  float ph = uSwim - s * uWave;
+  // Both wings beat together, the tips travelling furthest.
+  transformed.y += sin(ph) * uAmp * w;
+  transformed.z += sin(ph * 0.5) * uAmp * 0.06 * w;
+`;
 
 export class MegafaunaRenderer {
   readonly group = new Group();
@@ -66,16 +123,18 @@ export class MegafaunaRenderer {
     const url = `${import.meta.env.BASE_URL}${MODEL_FILE[kind]}`;
     try {
       const gltf = await this.loader.loadAsync(url);
-      const scene = gltf.scene;
-      // Bind-pose bounds: enough to size and centre the animal on its swim point.
+      const scene = bake(gltf.scene, kind === 'manta' ? -Math.PI / 2 : 0);
       const box = new Box3().setFromObject(scene);
       const size = box.getSize(new Vector3());
+      const length = Math.max(size.z, 0.001);
+      const span = Math.max(size.x, 0.001);
       this.assets.set(kind, {
         scene,
-        clip: gltf.animations[0] ?? null,
-        length: Math.max(size.z, 0.001),
-        span: Math.max(size.x, size.z, 0.001),
+        length,
+        span,
         center: box.getCenter(new Vector3()),
+        noseZ: box.max.z,
+        halfSpan: Math.max(size.x, size.z) * 0.5,
       });
     } catch (err) {
       console.error('[fishslop] E_MEGAFAUNA_MODEL', kind, url, (err as Error).message);
@@ -84,15 +143,57 @@ export class MegafaunaRenderer {
 
   /** Deep water swallows red first: keep a hint of colour, then let the body glow. */
   private tuneMaterial(source: MeshStandardMaterial): MeshStandardMaterial {
-    const mat = source.clone();
-    mat.roughness = 0.58;
-    mat.metalness = 0.05;
-    mat.emissive.copy(mat.color);
+    const mat = source.clone() as MeshStandardMaterial;
+    mat.roughness = 0.52;
+    mat.metalness = 0.04;
+    if (mat instanceof MeshPhysicalMaterial) {
+      mat.specularIntensity = 0.25;
+      mat.clearcoat = 0;
+    }
+    // The skin is lit by the sub's lamp and the surface glow, so a little
+    // self-illumination from the albedo keeps the pattern readable in the abyss.
+    mat.emissive.setRGB(1, 1, 1);
+    mat.emissiveMap = mat.map ?? null;
     mat.emissiveIntensity = 0.05;
-    const l = mat.color.r * 0.3 + mat.color.g * 0.5 + mat.color.b * 0.2;
-    // Pale bellies would read as a lamp in the abyss; hold them just below white.
-    if (l > 0.7) mat.color.multiplyScalar(0.72);
+    mat.side = source.side;
     return mat;
+  }
+
+  private patchSwim(
+    mat: MeshStandardMaterial, kind: MegafaunaKind, swim: SwimUniforms, asset: Asset,
+  ): void {
+    const manta = kind === 'manta';
+    swim.uAmp.value = manta ? asset.halfSpan * TUNING.manta.amp : asset.length * TUNING[kind].amp;
+    swim.uWave.value = TUNING[kind].wave;
+    swim.uExtent.value = manta ? asset.halfSpan : asset.length;
+    swim.uOrigin.value = asset.noseZ;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uSwim = swim.uSwim;
+      shader.uniforms.uAmp = swim.uAmp;
+      shader.uniforms.uWave = swim.uWave;
+      shader.uniforms.uExtent = swim.uExtent;
+      shader.uniforms.uOrigin = swim.uOrigin;
+      shader.uniforms.uRim = swim.uRim;
+      shader.uniforms.uRimColor = swim.uRimColor;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float uSwim;\nuniform float uAmp;\nuniform float uWave;\nuniform float uExtent;\nuniform float uOrigin;',
+        )
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${manta ? MANTA_SWIM : FISH_SWIM}`);
+      // A grazing edge light: in the abyss the lamp only paints the side it faces, so the
+      // silhouette is what sells the shape. Tinted water-blue so it reads as scattered light.
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float uRim;\nuniform vec3 uRimColor;',
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>\nfloat rimEdge = pow(1.0 - clamp(abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0), 2.5);\ntotalEmissiveRadiance += uRimColor * (rimEdge * uRim);`,
+        );
+    };
+    mat.customProgramCacheKey = () => `mega-swim-${kind}`;
   }
 
   private build(m: Megafauna, asset: Asset): Actor {
@@ -100,8 +201,7 @@ export class MegafaunaRenderer {
     const tilt = new Group();
     root.add(tilt);
 
-    // SkeletonUtils.clone keeps each animal's bones and skin weights its own.
-    const model = cloneSkinned(asset.scene);
+    const model = asset.scene.clone(true);
     // A whale and a shark are sized by their length; a manta by its wingspan, which is the
     // dimension that tells you how big the ray is.
     const measured = m.kind === 'manta' ? asset.span : asset.length;
@@ -109,12 +209,20 @@ export class MegafaunaRenderer {
     model.scale.setScalar(k);
     model.position.copy(asset.center).multiplyScalar(-k);
 
-    // The GLBs swim nose-first along +Z; the world's forward is -Z.
     const facing = new Group();
-    facing.rotation.y = Math.PI;
+    facing.rotation.y = FACING_Y;
     facing.add(model);
     tilt.add(facing);
 
+    const swim: SwimUniforms = {
+      uSwim: { value: m.phase },
+      uAmp: { value: 1 },
+      uWave: { value: 1 },
+      uExtent: { value: 1 },
+      uOrigin: { value: 0 },
+      uRim: { value: 0.05 },
+      uRimColor: { value: new Vector3(0.42, 0.72, 0.86) },
+    };
     const mats: MeshStandardMaterial[] = [];
     model.traverse((o) => {
       const mesh = o as Mesh;
@@ -125,29 +233,21 @@ export class MegafaunaRenderer {
       if (Array.isArray(source)) {
         mesh.material = source.map((s) => {
           const t = this.tuneMaterial(s);
+          this.patchSwim(t, m.kind, swim, asset);
           mats.push(t);
           return t;
         });
       } else if (source && 'color' in source) {
         const tuned = this.tuneMaterial(source);
+        this.patchSwim(tuned, m.kind, swim, asset);
         mesh.material = tuned;
         mats.push(tuned);
       }
     });
 
-    let mixer: AnimationMixer | null = null;
-    if (asset.clip) {
-      mixer = new AnimationMixer(model);
-      const action = mixer.clipAction(asset.clip);
-      action.play();
-      // Spread the pod out in time so two whales never swim in lockstep.
-      action.time = (m.phase / (Math.PI * 2)) * asset.clip.duration;
-      mixer.update(0);
-    }
-
     root.position.copy(m.pos);
     this.group.add(root);
-    return { m, root, tilt, mixer, mats, lastHeading: m.heading, bank: 0 };
+    return { m, root, tilt, mats, swim, phase: m.phase, lastHeading: m.heading, bank: 0 };
   }
 
   update(sim: Sim, time: number, depth: number, camera: { x: number; y: number; z: number }, dt: number): void {
@@ -159,7 +259,9 @@ export class MegafaunaRenderer {
       this.actors.push(this.build(m, asset));
     }
 
-    const glow = 0.05 + depth * 0.55;
+    // Shallow water is lit by the sun; the abyss leans on the sub's lamp, so the
+    // animals carry a little of their own light with them.
+    const glow = Math.min(0.5, 0.08 + depth * 0.55);
     for (const a of this.actors) {
       const m = a.m;
       a.root.position.copy(m.pos);
@@ -182,15 +284,49 @@ export class MegafaunaRenderer {
       a.tilt.rotation.z = a.bank + Math.sin(time * 0.4 + m.phase) * tuning.roll;
       a.tilt.rotation.x = Math.sin(time * 0.33 + m.phase * 1.7) * 0.035;
 
-      // Bones carry the swim: pace the clip by real speed so a glide stays slow.
-      if (a.mixer) {
-        const speed = m.vel.length();
-        const rate = tuning.swimRate * (0.62 + 0.5 * Math.min(1.4, speed / tuning.cruise));
-        a.mixer.update(dt * rate);
-      }
+      // The wave carries the swim: pace it by real speed so a glide stays slow.
+      const speed = m.vel.length();
+      const rate = tuning.beat * (0.62 + 0.5 * Math.min(1.4, speed / tuning.cruise));
+      a.phase += dt * rate;
+      a.swim.uSwim.value = a.phase;
 
-      // Sheet glow: keeps a whale readable far below the last sunlight.
       for (const mat of a.mats) mat.emissiveIntensity = glow;
+      a.swim.uRim.value = Math.min(0.5, 0.045 + depth * 0.55);
     }
   }
+}
+
+/**
+ * Bakes each node's transform into its geometry and returns one flat group, so
+ * every mesh shares a single model space the swim shader can work in. Geometries
+ * that share a material are merged, which turns the manta's fourteen little
+ * pieces (mouth, eyes, gills, skin) into four draw calls. The manta arrives with
+ * its nose down +X and each part on its own node scale; rotating it a quarter
+ * turn puts every animal nose-first along +Z.
+ */
+function bake(scene: Object3D, rotateY: number): Object3D {
+  scene.updateMatrixWorld(true);
+  const flat = new Group();
+  const rot = new Matrix4().makeRotationY(rotateY);
+  const byMaterial = new Map<Material, BufferGeometry[]>();
+  scene.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    const geometry = mesh.geometry.clone();
+    geometry.applyMatrix4(new Matrix4().multiplyMatrices(rot, mesh.matrixWorld));
+    geometry.computeBoundingSphere();
+    const material = mesh.material as Material;
+    const list = byMaterial.get(material);
+    if (list) list.push(geometry);
+    else byMaterial.set(material, [geometry]);
+  });
+  for (const [material, list] of byMaterial) {
+    const merged = list.length > 1 ? mergeGeometries(list, false) : null;
+    if (merged) {
+      flat.add(new Mesh(merged, material));
+    } else {
+      for (const geometry of list) flat.add(new Mesh(geometry, material));
+    }
+  }
+  return flat;
 }
