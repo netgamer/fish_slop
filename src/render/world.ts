@@ -105,7 +105,7 @@ export class World {
     const vfAlpha = vf ? Math.min(1, 0.06 + vf.highlight * 0.5) * Math.max(0, 1 - sim.veilfin.leaving / 4) : 0;
     this.fish.update(sim.fish, vf, vfAlpha, frameDt);
     this.sub.update(sim.sub, time, this.depth);
-    this.mega.update(sim, time, this.depth, this.cam.camera.position);
+    this.mega.update(sim, time, this.depth, this.cam.camera.position, frameDt);
     this.effects.update(sim, frameDt, time, this.height * this.pixelRatio);
     this.post?.setDepth(this.depth);
 

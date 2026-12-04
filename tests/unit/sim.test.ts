@@ -32,6 +32,26 @@ describe('megafauna', () => {
       expect(Math.abs(m.pos.z)).toBeLessThanOrEqual(WORLD.halfSize);
     }
   });
+
+  it('steers around ruin pillars and arch legs instead of swimming through them', () => {
+    const sim = Sim.newGame(terrain, layout.colliders, 43);
+    const input = idleInput();
+    const steps = Math.round(90 / SIM.step);
+    for (let i = 0; i < steps; i++) {
+      sim.step(input, SIM.step);
+      if (i % 6 !== 0) continue;
+      for (const m of sim.megafauna) {
+        const pad = m.size * 0.16;
+        for (const c of layout.colliders) {
+          const half = c.h > 0 ? c.h : c.r;
+          if (Math.abs(m.pos.y - c.y) > half + pad) continue;
+          const d = Math.hypot(m.pos.x - c.x, m.pos.z - c.z);
+          // A few millimetres of slip where two pillars push back against each other is fine at this size.
+          expect(d, `${m.kind} inside a ruin at step ${i}`).toBeGreaterThanOrEqual(c.r + pad - 0.05);
+        }
+      }
+    }
+  });
 });
 
 describe('new game', () => {

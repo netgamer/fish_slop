@@ -2,14 +2,18 @@
 
 A 3D underwater reef-keeping game that runs entirely in the browser. Pilot a bathyscaphe through a sunken ruin, feed the fish, bank the coins they drop, grow the reef, and ping sonar to catch the Veilfin, a pale fish nothing else can see.
 
-**Play:** https://vasu-devs.github.io/FishSlop_Opus5.5/
+It's an original take on the idea behind Theo's (t3.gg) one-shot "Fishslop" demo: sub, fish, feeding, sonar, 3D aquarium. The code, the reef, the sub, the resident fish, the textures and the audio are new and generated at runtime from code. The three big animals are CC0 models from Quaternius (see Credits).
 
-It's an original take on the idea behind Theo's (t3.gg) one-shot "Fishslop" demo: sub, fish, feeding, sonar, 3D aquarium. The code, models, textures and sounds here are all new. Every asset is generated at runtime from code: the fish, sub, corals, ruins, textures and audio. No image, model or audio files ship with the game.
+**Play:** https://netgamer.github.io/fish_slop/
 
 ![Title](docs/screens/01-title.png)
 ![Residents](docs/screens/07-residents.png)
 
 ![The dock](docs/screens/05-shop.png)
+
+## Credits
+
+Whale, shark and manta ray: **Quaternius — "Animated Fish Bundle"**, released under CC0 1.0 (public domain), downloaded from https://poly.pizza/bundle/Animated-Fish-Bundle-ZkGbjS8m8g. The three `.glb` files live in `public/models/` (whale.glb, shark.glb, manta.glb); each is a skinned low-poly mesh with Quaternius' own `Swim` animation clip, which the renderer drives at a rate that follows how fast the animal is travelling. Everything else — geometry, textures, shading and audio — is generated in code.
 
 ## How to play
 

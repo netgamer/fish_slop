@@ -181,19 +181,43 @@ export class Sim {
     }
   }
 
+  /** Half the animal's width: how far its body reaches out from the swim point. */
+  private megaRadius(m: Megafauna): number {
+    return m.size * 0.16;
+  }
+
+  /** True when (x, y, z) would put a body of this radius inside a ruin, pillar or boulder. */
+  private blockedFor(m: Megafauna, x: number, y: number, z: number): boolean {
+    const pad = this.megaRadius(m);
+    for (const c of this.colliders) {
+      const near = (x - c.x) ** 2 + (z - c.z) ** 2;
+      const reach = c.r + pad;
+      if (near > reach * reach) continue;
+      // A pillar is solid only where it stands; a boulder (h = 0) is solid around its centre too.
+      const halfSpan = c.h > 0 ? c.h : c.r;
+      if (Math.abs(y - c.y) <= halfSpan + pad) return true;
+    }
+    return false;
+  }
+
   private pickMegaWander(m: Megafauna): void {
     const e = WORLD.halfSize - 18;
     let x = 0;
     let z = 0;
+    let y = 0;
     // Big animals keep clear of the home reef: meeting one should be a trip, not a traffic jam.
-    for (let i = 0; i < 6; i++) {
+    // They also aim for open water, never a point that would drag them through a ruin.
+    for (let i = 0; i < 10; i++) {
       x = (this.rng() * 2 - 1) * e;
       z = (this.rng() * 2 - 1) * e;
-      if (Math.hypot(x - WORLD.spawn.x, z - WORLD.spawn.z) > 50) break;
+      const floor = this.terrain.heightAt(x, z);
+      const reach = m.kind === 'whale' ? 110 : m.kind === 'shark' ? 70 : 80;
+      // Giants travel the open mid-water: never below the columns' crown.
+      y = Math.min(WORLD.ceilingY - 6, floor + 8 + this.rng() * reach);
+      if (Math.hypot(x - WORLD.spawn.x, z - WORLD.spawn.z) <= 50) continue;
+      if (this.blockedFor(m, x, y, z)) continue;
+      break;
     }
-    const floor = this.terrain.heightAt(x, z);
-    const reach = m.kind === 'whale' ? 110 : m.kind === 'shark' ? 70 : 80;
-    const y = Math.min(WORLD.ceilingY - 6, floor + 8 + this.rng() * reach);
     m.wander.set(x, y, z);
     m.timer = 18 + this.rng() * 22;
   }
@@ -218,16 +242,51 @@ export class Sim {
       if (m.pos.z > e) { m.pos.z = e; m.vel.z = Math.min(0, m.vel.z); }
       if (m.pos.z < -e) { m.pos.z = -e; m.vel.z = Math.max(0, m.vel.z); }
       if (m.pos.y > WORLD.ceilingY - 5) m.pos.y = WORLD.ceilingY - 5;
-      // Never swim through the sub (and its camera): hold a respectful distance.
+      // Never swim through the sub (and its camera): hold a distance that suits the animal's size,
+      // so a shark can pass close by while a whale keeps clear of the dome.
       this.tmp.subVectors(m.pos, this.sub.pos);
       const near = this.tmp.length();
-      // Never swim through the sub itself; the renderer hides anything that gets too close to the camera.
-      if (near < 18 && near > 1e-3) {
+      const keep = Math.max(9, m.size * 0.85);
+      if (near < keep && near > 1e-3) {
         this.tmp.multiplyScalar(1 / near);
-        m.pos.copy(this.sub.pos).addScaledVector(this.tmp, 18);
+        m.pos.copy(this.sub.pos).addScaledVector(this.tmp, keep);
         m.vel.addScaledVector(this.tmp, 3);
       }
       m.phase += dt * (m.kind === 'shark' ? 1.4 : 0.55);
+      // Last word on position: no giant ends a step inside a pillar.
+      this.avoidRuins(m);
+    }
+  }
+
+  /**
+   * Ruins are solid. A whale crossing a drowned temple slides around its pillars
+   * and arch legs instead of clipping through stone: push the body back out to
+   * its shoulder radius and turn the swim away from the pillar it just met.
+   */
+  private avoidRuins(m: Megafauna): void {
+    const pad = this.megaRadius(m);
+    // Two sweeps: sliding off one pillar can push a flank into the next one.
+    for (let pass = 0; pass < 2; pass++) {
+      for (const c of this.colliders) {
+        const dx = m.pos.x - c.x;
+        const dz = m.pos.z - c.z;
+        const dist = Math.hypot(dx, dz);
+        const reach = c.r + pad;
+        if (dist >= reach) continue;
+        const halfSpan = c.h > 0 ? c.h : c.r;
+        if (Math.abs(m.pos.y - c.y) > halfSpan + pad) continue;
+        const nx = dist > 1e-3 ? dx / dist : 1;
+        const nz = dist > 1e-3 ? dz / dist : 0;
+        m.pos.x = c.x + nx * reach;
+        m.pos.z = c.z + nz * reach;
+        // Slide along the stone rather than bouncing off it: drop the inward push.
+        const out = m.vel.x * nx + m.vel.z * nz;
+        if (out < 0) {
+          m.vel.x -= nx * out * 1.2;
+          m.vel.z -= nz * out * 1.2;
+        }
+        if (this.blockedFor(m, m.wander.x, m.wander.y, m.wander.z)) this.pickMegaWander(m);
+      }
     }
   }
 
