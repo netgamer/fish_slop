@@ -552,6 +552,9 @@ kbd {
 
 /* Touch rules come last so they win over the width breakpoint above. */
 @media (pointer: coarse) {
+  .keys { grid-template-columns: 1fr 1fr; }
+  .touch-keys { grid-template-columns: 1fr 1fr; }
+  .touch-keys dd { white-space: normal; overflow-wrap: anywhere; }
   .scope-wrap { width: 116px; }
   .scope { width: 116px; height: 116px; }
   .title { align-items: flex-end; padding-top: calc(var(--gutter) + var(--safe-t)); }
