@@ -35,6 +35,8 @@ interface Asset {
   clip: AnimationClip | null;
   /** Body extent along the model's own Z (nose at +Z, tail at -Z). */
   length: number;
+  /** Wingtip-to-wingtip extent: the dimension that reads as size for a ray. */
+  span: number;
   center: Vector3;
 }
 
@@ -71,7 +73,8 @@ export class MegafaunaRenderer {
       this.assets.set(kind, {
         scene,
         clip: gltf.animations[0] ?? null,
-        length: Math.max(size.x, size.z),
+        length: Math.max(size.z, 0.001),
+        span: Math.max(size.x, size.z, 0.001),
         center: box.getCenter(new Vector3()),
       });
     } catch (err) {
@@ -99,7 +102,10 @@ export class MegafaunaRenderer {
 
     // SkeletonUtils.clone keeps each animal's bones and skin weights its own.
     const model = cloneSkinned(asset.scene);
-    const k = m.size / Math.max(0.001, asset.length);
+    // A whale and a shark are sized by their length; a manta by its wingspan, which is the
+    // dimension that tells you how big the ray is.
+    const measured = m.kind === 'manta' ? asset.span : asset.length;
+    const k = m.size / measured;
     model.scale.setScalar(k);
     model.position.copy(asset.center).multiplyScalar(-k);
 
