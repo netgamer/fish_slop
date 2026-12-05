@@ -3,7 +3,7 @@ import {
   IcosahedronGeometry, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshStandardMaterial, Object3D,
   Points, ShaderMaterial, SphereGeometry, Vector3,
 } from 'three';
-import { COIN, FOOD } from '../core/config';
+import { COIN, FOOD, WORLD } from '../core/config';
 import type { ReefLayout } from '../core/layout';
 import { createRng, range } from '../core/noise';
 import type { Sim } from '../core/sim';
@@ -183,7 +183,7 @@ export class Effects {
       tgeo.setAttribute('position', new BufferAttribute(new Float32Array(segs), 3));
       const tentacles = new LineSegments(tgeo, new LineBasicMaterial({ color: hues[i % hues.length], transparent: true, opacity: 0.4, blending: AdditiveBlending, depthWrite: false }));
       root.add(bell, tentacles);
-      const base = new Vector3(range(rng, -50, 50), range(rng, 14, 30), range(rng, -50, 50));
+      const base = new Vector3(range(rng, -50, 50), WORLD.terraceY + range(rng, 8, 38), range(rng, -50, 50));
       root.position.copy(base);
       root.scale.setScalar(range(rng, 0.7, 1.5));
       this.jellies.push({ root, bell, tentacles, base, phase: range(rng, 0, 6.28), drift: new Vector3(range(rng, -1, 1), 0, range(rng, -1, 1)).normalize() });
@@ -291,7 +291,7 @@ export class Effects {
       j.base.y += contract * dt * 0.6 - dt * 0.12;
       if (Math.abs(j.base.x) > 55) j.drift.x *= -1;
       if (Math.abs(j.base.z) > 55) j.drift.z *= -1;
-      j.base.y = Math.min(32, Math.max(10, j.base.y));
+      j.base.y = Math.min(WORLD.terraceY + 45, Math.max(WORLD.terraceY + 6, j.base.y));
       j.root.position.copy(j.base);
       j.tentacles.rotation.y = Math.sin(t * 0.5) * 0.3;
       j.tentacles.scale.y = 1 + contract * 0.1;

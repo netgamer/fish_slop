@@ -32,6 +32,8 @@ export class Environment {
   readonly hemi: HemisphereLight;
   readonly fog: FogExp2;
   private readonly skyMat: ShaderMaterial;
+  /** The fog dome follows the camera, so the abyss has no visible horizon. */
+  private skyMesh!: Mesh;
   private readonly surfaceMat: ShaderMaterial;
   private readonly raysMat: ShaderMaterial;
   private readonly snowMat: ShaderMaterial;
@@ -105,6 +107,7 @@ export class Environment {
     sky.frustumCulled = false;
     sky.renderOrder = -10;
     this.group.add(sky);
+    this.skyMesh = sky;
     return mat;
   }
 
@@ -360,6 +363,7 @@ export class Environment {
     this.sun.target.position.set(fx, 0, fz);
     this.sun.position.set(fx, 0, fz).addScaledVector(globalUniforms.uSunDir.value, 70);
     (this.snowMat.uniforms.uCam.value as Vector3).copy(camera);
+    this.skyMesh.position.copy(camera);
     void this.raysMat;
   }
 

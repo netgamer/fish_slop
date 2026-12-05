@@ -6,6 +6,8 @@ import { Terrain } from '../../src/core/terrain';
 
 const terrain = new Terrain(7, 120, 80);
 const layout = generateLayout(terrain);
+/** A terrain that includes the abyssal plain, for the megafauna's depth band. */
+const deepTerrain = new Terrain(7, 300, 160);
 
 function run(sim: Sim, seconds: number, input: Partial<SimInput> = {}): void {
   const inp = { ...idleInput(), ...input };
@@ -31,6 +33,25 @@ describe('megafauna', () => {
       expect(Math.abs(m.pos.x)).toBeLessThanOrEqual(WORLD.halfSize);
       expect(Math.abs(m.pos.z)).toBeLessThanOrEqual(WORLD.halfSize);
     }
+  });
+
+  it('keeps the giants in open mid-water, far above the floor and below the surface', () => {
+    const sim = Sim.newGame(deepTerrain, [], 44);
+    const input = idleInput();
+    for (let i = 0; i < Math.round(180 / SIM.step); i++) {
+      sim.step(input, SIM.step);
+      if (i % 30 !== 0) continue;
+      for (const m of sim.megafauna) {
+        const floor = deepTerrain.heightAt(m.pos.x, m.pos.z);
+        expect(floor + 10, `${m.kind} near the floor`).toBeLessThanOrEqual(m.pos.y + 0.01);
+        // No giant dives below the reef terrace, however deep the ground under it is.
+        expect(m.pos.y, `${m.kind} below the terrace`).toBeGreaterThan(WORLD.terraceY + 15);
+        expect(m.pos.y).toBeLessThanOrEqual(WORLD.ceilingY);
+      }
+    }
+    const whales = sim.megafauna.filter((m) => m.kind === 'whale');
+    expect(whales.length).toBeGreaterThan(0);
+    for (const w of whales) expect(w.pos.y).toBeGreaterThan(WORLD.terraceY + 50);
   });
 
   it('steers around ruin pillars and arch legs instead of swimming through them', () => {
@@ -73,10 +94,19 @@ describe('submarine', () => {
 
   it('climbs when the camera looks up and the stick is pushed forward', () => {
     const sim = Sim.newGame(terrain, [], 31);
-    sim.sub.pos.set(62, -100, -70); // deep in the abyssal basin, far from the ceiling
+    sim.sub.pos.set(0, WORLD.terraceY + 10, 18); // over the terrace, far from the ceiling
     const y0 = sim.sub.pos.y;
     run(sim, 1.5, { moveY: 1, cameraYaw: 0, cameraPitch: -0.9 });
     expect(sim.sub.pos.y).toBeGreaterThan(y0 + 4);
+  });
+
+  it('starts in deep water over the reef terrace, with the floor far below the surface', () => {
+    const sim = Sim.newGame(deepTerrain, [], 45);
+    expect(WORLD.surfaceY - sim.sub.pos.y).toBeGreaterThan(100);
+    // Near enough the terrace to meet the fish, and far above the abyss.
+    expect(sim.sub.pos.y).toBeGreaterThan(WORLD.terraceY + 5);
+    expect(sim.sub.pos.y).toBeLessThan(WORLD.terraceY + 30);
+    expect(deepTerrain.heightAt(sim.sub.pos.x, sim.sub.pos.z)).toBeGreaterThan(WORLD.terraceY - 20);
   });
 
   it('dives when the camera looks down', () => {

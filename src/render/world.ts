@@ -87,15 +87,16 @@ export class World {
   }
 
   render(sim: Sim, frameDt: number, time: number, attract: boolean): void {
-    // Depth darkness eases in between 20 m and 150 m below the surface line.
+    // Depth darkness eases in gradually: the reef terrace at 150 m still carries
+    // surface light, the canyon a little, and by ~900 m the column is black.
     const metres = Math.max(0, WORLD.surfaceY - sim.sub.pos.y);
-    const t = Math.min(1, Math.max(0, (metres - 18) / 130));
-    const target = t * t * (3 - 2 * t);
+    const t = Math.min(1, Math.max(0, (metres - 30) / 900));
+    const target = Math.pow(t, 0.8);
     this.depth += (target - this.depth) * Math.min(1, frameDt * 2.2);
     globalUniforms.uTime.value = time;
     globalUniforms.uDepth.value = this.depth;
 
-    if (attract) this.cam.attract(time, new Vector3(-4, 10, -14));
+    if (attract) this.cam.attract(time, new Vector3(-4, WORLD.terraceY + 12, -14));
     else this.cam.update(sim.sub, this.terrain, frameDt, this.firstFrame);
     this.firstFrame = attract;
 

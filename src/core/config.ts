@@ -10,11 +10,21 @@ export const WORLD = {
   terrainSize: 300,
   terrainSegments: 220,
   surfaceY: 40,
+  /**
+   * The home reef terrace: the sand the dock, the ruins and the kelp stand on.
+   * Deep enough that the surface is a memory, not a ceiling — about 150 m down.
+   */
+  terraceY: -110,
+  /**
+   * Floor of the abyssal plain in the north-east, ~1,940 m below the surface:
+   * ten times the old 190 m basin, and the far end of the world.
+   */
+  abyssY: -1900,
   /** Minimum clearance the sub and fish keep above the sea floor. */
   floorClearance: 1.4,
   /** Maximum height fish and the sub may reach below the surface. */
   ceilingY: 36.5,
-  spawn: { x: 0, y: 34, z: 18 },
+  spawn: { x: 0, y: -96, z: 18 },
 } as const;
 
 export const SIM = {
@@ -26,9 +36,13 @@ export const SIM = {
 } as const;
 
 export const SUB = {
-  thrust: 16,
+  thrust: 20,
   drag: 2.2,
-  verticalThrust: 11,
+  /**
+   * Enough lift to explore a two-kilometre water column without it feeling like
+   * a chore: about 9 m/s of climb or dive, 17 m/s with the boost held.
+   */
+  verticalThrust: 19,
   boostMultiplier: 1.85,
   turnRate: 3.2,
   radius: 1.6,

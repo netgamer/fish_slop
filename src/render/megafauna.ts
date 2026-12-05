@@ -45,7 +45,7 @@ interface Tuning {
 }
 
 const TUNING: Record<MegafaunaKind, Tuning> = {
-  whale: { beat: 1.35, wave: 4.6, amp: 0.032, roll: 0.045, cruise: 5.2 },
+  whale: { beat: 1.35, wave: 4.6, amp: 0.072, roll: 0.03, cruise: 5.2 },
   shark: { beat: 2.9, wave: 5.6, amp: 0.05, roll: 0.06, cruise: 8.5 },
   manta: { beat: 1.5, wave: 4.2, amp: 0.17, roll: 0.035, cruise: 4.6 },
 };
@@ -97,6 +97,20 @@ const FISH_SWIM = /* glsl */ `
   float ph = uSwim - s * uWave;
   transformed.x += sin(ph) * uAmp * w;
   transformed.y += sin(ph * 0.85 + 1.1) * uAmp * 0.16 * w;
+`;
+
+/**
+ * A whale beats its tail up and down, not side to side. The head is pinned and
+ * the stroke grows toward the flukes, so the rear body and tail heave through
+ * the water while the nose holds its line; a touch of fore-aft sweep keeps the
+ * flukes from reading as a flat paddle.
+ */
+const WHALE_SWIM = /* glsl */ `
+  float s = clamp((uOrigin - position.z) / uExtent, 0.0, 1.0);
+  float w = pow(s, 1.5);
+  float ph = uSwim - s * uWave;
+  transformed.y += sin(ph) * uAmp * w;
+  transformed.z += cos(ph) * uAmp * 0.2 * w;
 `;
 
 const MANTA_SWIM = /* glsl */ `
@@ -163,6 +177,7 @@ export class MegafaunaRenderer {
     mat: MeshStandardMaterial, kind: MegafaunaKind, swim: SwimUniforms, asset: Asset,
   ): void {
     const manta = kind === 'manta';
+    const swimCode = manta ? MANTA_SWIM : kind === 'whale' ? WHALE_SWIM : FISH_SWIM;
     swim.uAmp.value = manta ? asset.halfSpan * TUNING.manta.amp : asset.length * TUNING[kind].amp;
     swim.uWave.value = TUNING[kind].wave;
     swim.uExtent.value = manta ? asset.halfSpan : asset.length;
@@ -180,7 +195,7 @@ export class MegafaunaRenderer {
           '#include <common>',
           '#include <common>\nuniform float uSwim;\nuniform float uAmp;\nuniform float uWave;\nuniform float uExtent;\nuniform float uOrigin;',
         )
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${manta ? MANTA_SWIM : FISH_SWIM}`);
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${swimCode}`);
       // A grazing edge light: in the abyss the lamp only paints the side it faces, so the
       // silhouette is what sells the shape. Tinted water-blue so it reads as scattered light.
       shader.fragmentShader = shader.fragmentShader
@@ -282,13 +297,18 @@ export class MegafaunaRenderer {
       const target = Math.max(-0.5, Math.min(0.5, -turn / Math.max(dt, 1e-3) * 0.22));
       a.bank += (target - a.bank) * Math.min(1, dt * 3);
       a.tilt.rotation.z = a.bank + Math.sin(time * 0.4 + m.phase) * tuning.roll;
-      a.tilt.rotation.x = Math.sin(time * 0.33 + m.phase * 1.7) * 0.035;
 
       // The wave carries the swim: pace it by real speed so a glide stays slow.
       const speed = m.vel.length();
       const rate = tuning.beat * (0.62 + 0.5 * Math.min(1.4, speed / tuning.cruise));
       a.phase += dt * rate;
       a.swim.uSwim.value = a.phase;
+
+      // A whale's whole body pitches with the beat, the way a diving humpback rocks
+      // nose-up on the upstroke; the smaller animals just drift.
+      a.tilt.rotation.x = m.kind === 'whale'
+        ? Math.sin(a.phase) * 0.04
+        : Math.sin(time * 0.33 + m.phase * 1.7) * 0.035;
 
       for (const mat of a.mats) mat.emissiveIntensity = glow;
       a.swim.uRim.value = Math.min(0.5, 0.045 + depth * 0.55);

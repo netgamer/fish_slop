@@ -135,7 +135,7 @@ export function applyWorldFx<M extends Material>(material: M, opts: WorldFxOptio
         ${caustics ? `
         {
           float up = clamp(dot(normalize(vFxNormal), uSunDir) * 0.8 + 0.2, 0.0, 1.0);
-          float depthFade = clamp(1.0 - (uSurfaceY - vFxWorld.y) / 85.0, 0.08, 1.0);
+          float depthFade = clamp(1.0 - (uSurfaceY - vFxWorld.y) / 330.0, 0.06, 1.0);
           float c = caustics(vFxWorld, uTime);
           totalEmissiveRadiance += diffuseColor.rgb * uCausticColor * c * up * depthFade * uCaustic * (1.0 - uDepth * 0.96) * 1.6;
         }` : ''}

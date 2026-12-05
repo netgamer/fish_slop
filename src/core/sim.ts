@@ -157,18 +157,19 @@ export class Sim {
   /** Three species, scattered far from the home reef so meeting one is an event. */
   private spawnMegafauna(): void {
     const seats: { kind: MegafaunaKind; x: number; z: number; y: number; size: number }[] = [
-      { kind: 'whale', x: -46, z: -34, y: 12, size: 22 },
-      { kind: 'whale', x: 48, z: -66, y: -86, size: 18 },
-      { kind: 'shark', x: 34, z: 26, y: 14, size: 6.5 },
-      { kind: 'shark', x: -72, z: 44, y: 2, size: 5.5 },
-      { kind: 'shark', x: 66, z: -62, y: -58, size: 7 },
-      { kind: 'manta', x: -26, z: 66, y: 16, size: 7 },
-      { kind: 'manta', x: 78, z: -26, y: -34, size: 8 },
+      { kind: 'whale', x: -46, z: -34, y: -64, size: 22 },
+      { kind: 'whale', x: 52, z: 44, y: -56, size: 18 },
+      { kind: 'shark', x: 34, z: 26, y: -80, size: 6.5 },
+      { kind: 'shark', x: -72, z: 44, y: -90, size: 5.5 },
+      { kind: 'shark', x: -30, z: -18, y: -62, size: 7 },
+      { kind: 'manta', x: -26, z: 66, y: -74, size: 7 },
+      { kind: 'manta', x: 56, z: 10, y: -86, size: 8 },
     ];
     for (const s of seats) {
+      const band = this.megaBand(s.kind, s.x, s.z);
       const m: Megafauna = {
         kind: s.kind,
-        pos: new Vector3(s.x, Math.min(WORLD.ceilingY - 6, Math.max(this.terrain.heightAt(s.x, s.z) + 8, s.y)), s.z),
+        pos: new Vector3(s.x, Math.min(band.hi, Math.max(band.lo, s.y)), s.z),
         vel: new Vector3(),
         heading: this.rng() * Math.PI * 2,
         phase: this.rng() * Math.PI * 2,
@@ -179,6 +180,19 @@ export class Sim {
       this.pickMegaWander(m);
       this.megafauna.push(m);
     }
+  }
+
+  /**
+   * The open water a giant is allowed to swim in. Nothing of this size belongs
+   * near the sea floor (a whale keeps 60 m clear of it, and never drops below
+   * the reef terrace) or among the ruins, so the band is the top of the column
+   * over open ground, and the floor clearance rises with the animal's size.
+   */
+  private megaBand(kind: MegafaunaKind, x: number, z: number): { lo: number; hi: number } {
+    const floor = this.terrain.heightAt(x, z);
+    const clearance = kind === 'whale' ? 60 : 14;
+    const base = WORLD.terraceY + (kind === 'whale' ? 55 : 25);
+    return { lo: Math.max(floor + clearance, base), hi: WORLD.ceilingY - 6 };
   }
 
   /** Half the animal's width: how far its body reaches out from the swim point. */
@@ -207,13 +221,12 @@ export class Sim {
     let y = 0;
     // Big animals keep clear of the home reef: meeting one should be a trip, not a traffic jam.
     // They also aim for open water, never a point that would drag them through a ruin.
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       x = (this.rng() * 2 - 1) * e;
       z = (this.rng() * 2 - 1) * e;
-      const floor = this.terrain.heightAt(x, z);
-      const reach = m.kind === 'whale' ? 110 : m.kind === 'shark' ? 70 : 80;
-      // Giants travel the open mid-water: never below the columns' crown.
-      y = Math.min(WORLD.ceilingY - 6, floor + 8 + this.rng() * reach);
+      const band = this.megaBand(m.kind, x, z);
+      // Giants travel the open mid-water: always well above the sea floor.
+      y = band.lo + this.rng() * Math.max(0, band.hi - band.lo);
       if (Math.hypot(x - WORLD.spawn.x, z - WORLD.spawn.z) <= 50) continue;
       if (this.blockedFor(m, x, y, z)) continue;
       break;
@@ -234,14 +247,15 @@ export class Sim {
       m.vel.lerp(this.tmp, 1 - Math.exp(-0.55 * dt));
       m.pos.addScaledVector(m.vel, dt);
       if (m.vel.lengthSq() > 0.04) m.heading = Math.atan2(-m.vel.x, -m.vel.z);
-      const floor = this.terrain.heightAt(m.pos.x, m.pos.z) + m.size * 0.18 + 2;
-      if (m.pos.y < floor) { m.pos.y = floor; m.vel.y = Math.max(0, m.vel.y); }
+      // Stay in the open band: high above the floor, clear of the ruins, below the surface.
+      const band = this.megaBand(m.kind, m.pos.x, m.pos.z);
+      if (m.pos.y < band.lo) { m.pos.y = band.lo; m.vel.y = Math.max(0, m.vel.y); }
       const e = WORLD.halfSize - 12;
       if (m.pos.x > e) { m.pos.x = e; m.vel.x = Math.min(0, m.vel.x); }
       if (m.pos.x < -e) { m.pos.x = -e; m.vel.x = Math.max(0, m.vel.x); }
       if (m.pos.z > e) { m.pos.z = e; m.vel.z = Math.min(0, m.vel.z); }
       if (m.pos.z < -e) { m.pos.z = -e; m.vel.z = Math.max(0, m.vel.z); }
-      if (m.pos.y > WORLD.ceilingY - 5) m.pos.y = WORLD.ceilingY - 5;
+      if (m.pos.y > band.hi) m.pos.y = band.hi;
       // Never swim through the sub (and its camera): hold a distance that suits the animal's size,
       // so a shark can pass close by while a whale keeps clear of the dome.
       this.tmp.subVectors(m.pos, this.sub.pos);
@@ -425,7 +439,7 @@ export class Sim {
     if (len > 1) { mx /= len; my /= len; mz /= len; }
     sub.vel.x += mx * thrust * dt;
     sub.vel.z += mz * thrust * dt;
-    sub.vel.y += (my * thrust * 0.8 + input.rise * SUB.verticalThrust * (input.boost ? 1.4 : 1)) * dt;
+    sub.vel.y += (my * thrust * 0.8 + input.rise * SUB.verticalThrust * (input.boost ? SUB.boostMultiplier : 1)) * dt;
     const damp = Math.exp(-SUB.drag * dt);
     sub.vel.multiplyScalar(damp);
     sub.boosting = input.boost && len > 0.1;

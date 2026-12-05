@@ -11,9 +11,10 @@ const smooth = (a: number, b: number, x: number) => {
  * Sea-floor height field. Evaluated once into a grid; gameplay and rendering
  * both sample the grid bilinearly so a height query is O(1).
  *
- * The basin is a shallow reef shelf (10–16 m below the surface line) cut by a
- * winding canyon (≈110 m) and a broad abyssal basin (≈190 m) in the north-east,
- * ringed by a wall that rises past the surface.
+ * The basin is a deep reef terrace (≈150 m below the surface line) cut by a
+ * winding canyon (≈680 m) and a vast abyssal plain (≈1,940 m) in the north-east,
+ * ringed by a wall that rises past the surface. From the terrace the floor drops
+ * away into the dark: there is no shallow ground anywhere in the world.
  */
 export class Terrain {
   readonly size: number;
@@ -35,26 +36,26 @@ export class Terrain {
     }
   }
 
-  /** Analytic shape: reef shelf, canyon, abyssal basin and the outer rim. */
+  /** Analytic shape: reef terrace, canyon, abyssal plain and the outer rim. */
   private static shape(
     noise: (x: number, y: number) => number,
     detail: (x: number, y: number) => number,
     x: number,
     z: number,
   ): number {
-    // Reef shelf: rolling sand 25–31 m below the waterline.
-    const shelf = 25 + fbm(noise, x * 0.012, z * 0.012, 4) * 5;
-    const ripples = Math.sin(x * 0.55 + fbm(detail, x * 0.05, z * 0.05, 2) * 6) * 0.1;
+    // Reef terrace: rolling sand around 150 m down, where the dock and the reef stand.
+    const shelf = WORLD.terraceY + fbm(noise, x * 0.012, z * 0.012, 4) * 7;
+    const ripples = Math.sin(x * 0.55 + fbm(detail, x * 0.05, z * 0.05, 2) * 6) * 0.3;
 
-    // A canyon winds west→e ast across the southern shelf and drops to ≈112 m depth.
+    // A canyon winds west→east across the southern terrace and drops to ≈680 m depth.
     const axis = z + 52 - Math.sin(x * 0.016) * 26;
-    const canyonT = Math.exp(-Math.pow(axis / 15, 2));
-    const canyonFloor = -84 + fbm(detail, x * 0.03, z * 0.03, 3) * 9;
+    const canyonT = Math.exp(-Math.pow(axis / 18, 2));
+    const canyonFloor = -640 + fbm(detail, x * 0.03, z * 0.03, 3) * 60;
 
-    // The abyssal basin in the north-east bottoms out at ≈190 m depth.
+    // The abyssal plain in the north-east bottoms out at ≈1,940 m depth.
     const bd = Math.hypot((x - 62) * 0.9, (z + 70) * 1.05);
     const basinT = 1 - smooth(20, 52, bd);
-    const basinFloor = -154 + fbm(detail, x * 0.025 + 4, z * 0.025, 3) * 12;
+    const basinFloor = WORLD.abyssY + fbm(detail, x * 0.025 + 4, z * 0.025, 3) * 45;
 
     // Outer rim: a superellipse bowl whose walls rise past the surface.
     const r = Math.pow(Math.pow(Math.abs(x), 4) + Math.pow(Math.abs(z), 4), 0.25);
@@ -63,7 +64,7 @@ export class Terrain {
     let y = shelf + ripples;
     y += (canyonFloor - y) * smooth(0.05, 0.85, canyonT) * (1 - wallT);
     y += (basinFloor - y) * basinT * (1 - wallT);
-    y += wallT * wallT * (3 - 2 * wallT) * 54;
+    y += wallT * wallT * (3 - 2 * wallT) * (WORLD.surfaceY + 45 - WORLD.terraceY);
     return y;
   }
 

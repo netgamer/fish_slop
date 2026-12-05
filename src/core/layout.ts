@@ -55,6 +55,13 @@ export function generateLayout(terrain: Terrain, seed = 42, density = 1): ReefLa
   const crystals: Crystal[] = [];
   const arches: Arch[] = [];
 
+  /**
+   * The reef only grows on the terrace. Down the canyon and out on the abyssal
+   * plain there is no coral, no kelp and no sand ripples — just bare rock and
+   * the glowing crystals that have no need of daylight.
+   */
+  const onTerrace = (x: number, z: number) => terrain.heightAt(x, z) > WORLD.terraceY - 70;
+
   /** A ruined ring of columns with an arch at its centre. */
   const buildRuin = (cx: number, cz: number, ring: number, radius: number, archSpan: number, archHeight: number) => {
     for (let i = 0; i < ring; i++) {
@@ -83,13 +90,14 @@ export function generateLayout(terrain: Terrain, seed = 42, density = 1): ReefLa
 
   // Home ruin north of spawn, a drowned temple to the east and a spire field to the south-west.
   buildRuin(-6, -22, 11, 15, 9, 11);
-  buildRuin(62, -58, 9, 13, 11, 13);
+  buildRuin(44, -18, 9, 13, 11, 13);
   buildRuin(-58, 62, 7, 9, 8, 10);
 
   const rocks: Rock[] = [];
   for (let i = 0; i < Math.round(104 * density); i++) {
     const p = inBasin(rng, 4);
     if (tooClose(p.x, p.z, reserved, 12)) continue;
+    if (!onTerrace(p.x, p.z)) continue;
     const scale = rng() < 0.2 ? range(rng, 3.2, 5.5) : range(rng, 1, 2.8);
     const y = terrain.heightAt(p.x, p.z) - scale * 0.25;
     rocks.push({ x: p.x, y, z: p.z, scale, stretch: range(rng, 0.55, 1), rot: range(rng, 0, Math.PI * 2), seed: Math.floor(rng() * 1e6) });
@@ -107,6 +115,7 @@ export function generateLayout(terrain: Terrain, seed = 42, density = 1): ReefLa
       const x = rock.x + Math.cos(a) * d;
       const z = rock.z + Math.sin(a) * d;
       if (Math.abs(x) > WORLD.halfSize - 2 || Math.abs(z) > WORLD.halfSize - 2) continue;
+      if (!onTerrace(x, z)) continue;
       corals.push({
         kind: kinds[Math.floor(rng() * kinds.length)], x, y: terrain.heightAt(x, z) - 0.1, z,
         scale: range(rng, 0.7, 1.6), rot: range(rng, 0, Math.PI * 2), hue: rng(),
@@ -115,6 +124,7 @@ export function generateLayout(terrain: Terrain, seed = 42, density = 1): ReefLa
   }
   for (let i = 0; i < Math.round(140 * density); i++) {
     const p = inBasin(rng, 3);
+    if (!onTerrace(p.x, p.z)) continue;
     corals.push({
       kind: kinds[Math.floor(rng() * kinds.length)], x: p.x, y: terrain.heightAt(p.x, p.z) - 0.1, z: p.z,
       scale: range(rng, 0.6, 1.3), rot: range(rng, 0, Math.PI * 2), hue: rng(),
@@ -124,12 +134,13 @@ export function generateLayout(terrain: Terrain, seed = 42, density = 1): ReefLa
   const kelp: Kelp[] = [];
   const kelpForests = [
     { x: 34, z: -30 }, { x: -38, z: 20 }, { x: 30, z: 38 }, { x: -40, z: -40 },
-    { x: 80, z: -78 }, { x: -82, z: -66 }, { x: 86, z: 72 }, { x: -74, z: 86 }, { x: 2, z: -96 },
+    { x: 78, z: -16 }, { x: -82, z: -66 }, { x: 86, z: 72 }, { x: -74, z: 86 }, { x: 2, z: -96 },
   ];
   for (const f of kelpForests) {
     for (let i = 0; i < Math.round(28 * density); i++) {
       const x = clampBasin(f.x + range(rng, -11, 11), 3);
       const z = clampBasin(f.z + range(rng, -11, 11), 3);
+      if (!onTerrace(x, z)) continue;
       kelp.push({ x, z, y: terrain.heightAt(x, z) - 0.2, height: range(rng, 12, 26), phase: range(rng, 0, Math.PI * 2) });
     }
   }
@@ -138,6 +149,7 @@ export function generateLayout(terrain: Terrain, seed = 42, density = 1): ReefLa
   for (let i = 0; i < Math.round(1800 * density); i++) {
     const cx = range(rng, -WORLD.halfSize, WORLD.halfSize);
     const cz = range(rng, -WORLD.halfSize, WORLD.halfSize);
+    if (!onTerrace(cx, cz)) continue;
     seagrass.push({ x: cx, z: cz, y: terrain.heightAt(cx, cz) - 0.05, rot: range(rng, 0, Math.PI), scale: range(rng, 0.5, 1.4) });
   }
 
@@ -150,10 +162,23 @@ export function generateLayout(terrain: Terrain, seed = 42, density = 1): ReefLa
     }
   }
 
+  // The abyssal plain is not empty: crystal fields glow out in the black, far
+  // below any diver who has not gone looking for them.
+  for (let i = 0; i < 70; i++) {
+    const p = inBasin(rng, 6);
+    const y = terrain.heightAt(p.x, p.z);
+    if (y > WORLD.terraceY - 260) continue;
+    crystals.push({ x: p.x, z: p.z, y: y - 0.3, scale: range(rng, 1.2, 4.2), hue: rng() < 0.35 ? range(rng, 0.7, 0.82) : range(rng, 0.45, 0.58) });
+  }
+
   const vents = [
     { x: 22, z: -8 }, { x: -24, z: 34 }, { x: 8, z: 44 }, { x: 70, z: 12 },
     { x: -66, z: -18 }, { x: 44, z: 74 }, { x: -34, z: -82 }, { x: 92, z: -34 },
-  ].map((v) => ({ ...v, y: terrain.heightAt(v.x, v.z) }));
+  ].filter((v) => onTerrace(v.x, v.z)).map((v) => ({ ...v, y: terrain.heightAt(v.x, v.z) }));
+  // Hydrothermal vents on the abyssal plain, 1,900 m down.
+  for (const v of [{ x: 52, z: -66 }, { x: 72, z: -56 }, { x: 66, z: -86 }, { x: 44, z: -78 }]) {
+    vents.push({ ...v, y: terrain.heightAt(v.x, v.z) });
+  }
 
   return { rocks, corals, kelp, seagrass, columns, arches, crystals, vents, colliders };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TIERS, UPGRADES } from '../../src/core/config';
+import { TIERS, UPGRADES, WORLD } from '../../src/core/config';
 import { coinTier, coinValueFor, reefValue, speciesPrice, tierIndex, tierProgress, upgradeCost } from '../../src/core/economy';
 import { generateLayout } from '../../src/core/layout';
 import { createNoise2D, createRng } from '../../src/core/noise';
@@ -102,17 +102,20 @@ describe('world generation', () => {
     expect(Math.abs(n(10.5, -3.3))).toBeLessThanOrEqual(1.01);
   });
 
-  it('terrain forms a bowl: reef shelf, deep basin, towering rim', () => {
+  it('terrain forms a deep bowl: reef terrace, canyon, abyssal plain, towering rim', () => {
     const t = new Terrain(7, 300, 160);
-    const shelf = t.heightAt(0, 0);
-    expect(shelf).toBeGreaterThan(15);
-    expect(shelf).toBeLessThan(35);
-    // The abyssal basin north-east of the reef is far below the shelf…
-    expect(t.heightAt(62, -70)).toBeLessThan(shelf - 120);
+    const terrace = t.heightAt(0, 0);
+    expect(terrace).toBeCloseTo(WORLD.terraceY, -1);
+    // No shallow ground anywhere: the terrace itself is well over 100 m down.
+    expect(WORLD.surfaceY - terrace).toBeGreaterThan(100);
+    // The abyssal plain north-east of the reef is ~10x the old 190 m basin…
+    const abyss = t.heightAt(62, -70);
+    expect(WORLD.surfaceY - abyss).toBeGreaterThan(1800);
+    expect(abyss).toBeLessThan(terrace - 1500);
     // …the canyon cuts across the south…
-    expect(t.heightAt(0, -52)).toBeLessThan(shelf - 40);
+    expect(t.heightAt(0, -52)).toBeLessThan(terrace - 300);
     // …and the rim rises well above the waterline.
-    expect(t.heightAt(145, 145)).toBeGreaterThan(shelf + 25);
+    expect(t.heightAt(145, 145)).toBeGreaterThan(WORLD.surfaceY);
   });
 
   it('layout is deterministic and keeps the spawn clear', () => {
@@ -121,7 +124,12 @@ describe('world generation', () => {
     const b = generateLayout(t, 42);
     expect(a.rocks.length).toBe(b.rocks.length);
     expect(a.colliders.length).toBeGreaterThan(10);
-    for (const r of a.rocks) expect(Math.hypot(r.x, r.z - 18)).toBeGreaterThan(8);
+    for (const r of a.rocks) {
+      expect(Math.hypot(r.x, r.z - 18)).toBeGreaterThan(8);
+      // Nothing grows down the canyon or out on the abyssal plain.
+      expect(t.heightAt(r.x, r.z)).toBeGreaterThan(WORLD.terraceY - 70);
+    }
+    for (const c of a.corals) expect(c.y).toBeGreaterThan(WORLD.terraceY - 70);
   });
 
   it('spatial hash finds neighbours and ignores far items', () => {
