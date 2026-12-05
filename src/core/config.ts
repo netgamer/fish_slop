@@ -69,6 +69,25 @@ export const FOOD = {
   maxPellets: 160,
 } as const;
 
+/**
+ * The giants you meet: their bodies are ellipsoids around the spine they swim
+ * along, sized as fractions of `size` (body length, or wingspan for a manta).
+ * The sub is shoved out of that ellipsoid and bounces off it; the animal swims on.
+ */
+export const MEGAFAUNA = {
+  body: {
+    /** A humpback it is: 22 m long, ~6 m across and ~6 m deep at the girth. */
+    whale: { along: 0.46, wide: 0.13, tall: 0.14 },
+    shark: { along: 0.44, wide: 0.12, tall: 0.13 },
+    /** Wide wings, a flat body: most of a manta is the span it shows from above. */
+    manta: { along: 0.42, wide: 0.48, tall: 0.09 },
+  },
+  /** Share of the impact speed the hull gives back when it hits one. */
+  bounce: 0.45,
+  /** Seconds between impact knocks, so sliding along a flank does not machine-gun. */
+  bumpCooldown: 0.3,
+} as const;
+
 export const FISH = {
   maxResidents: 110,
   /** Fish consider pellets food once hunger passes this. */

@@ -245,6 +245,13 @@ export class Audio {
     this.tone(110, 0.25, { glide: 70, gain: 0.18, type: 'square' });
   }
 
+  /** A dull thud of hull on whale hide, no ring to it: low, short, felt more than heard. */
+  bump(strength: number): void {
+    const s = Math.max(0.25, Math.min(1, strength));
+    this.tone(96, 0.3 + 0.2 * s, { glide: 46, gain: 0.1 + 0.14 * s });
+    this.tone(154, 0.16, { glide: 92, gain: 0.04 + 0.07 * s, type: 'triangle' });
+  }
+
   click(): void {
     this.tone(1400, 0.05, { gain: 0.05, type: 'triangle' });
   }

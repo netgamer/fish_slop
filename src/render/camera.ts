@@ -13,11 +13,17 @@ export class ChaseCamera {
   pitch = 0.28;
   distance: number = RENDER.cameraDistance;
   private idle = 10;
+  private shakeLeft = 0;
   private readonly target = new Vector3();
   private readonly desired = new Vector3();
 
   constructor(aspect: number) {
     this.camera = new PerspectiveCamera(RENDER.fov, aspect, 0.1, 900);
+  }
+
+  /** A knock on the hull: the view jolts for a moment. */
+  shake(amount: number): void {
+    this.shakeLeft = Math.min(0.8, this.shakeLeft + amount);
   }
 
   orbit(dx: number, dy: number): void {
@@ -52,6 +58,13 @@ export class ChaseCamera {
     this.desired.y = Math.min(this.desired.y, WORLD.surfaceY - 0.8);
     if (snap) this.camera.position.copy(this.desired);
     else this.camera.position.lerp(this.desired, 1 - Math.exp(-dt * 7));
+    if (this.shakeLeft > 0.001) {
+      const k = this.shakeLeft * 0.5;
+      this.camera.position.x += (Math.random() * 2 - 1) * k;
+      this.camera.position.y += (Math.random() * 2 - 1) * k;
+      this.camera.position.z += (Math.random() * 2 - 1) * k;
+      this.shakeLeft = Math.max(0, this.shakeLeft - dt * 1.6);
+    } else this.shakeLeft = 0;
     this.camera.lookAt(this.target);
   }
 

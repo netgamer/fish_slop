@@ -147,6 +147,12 @@ export class World {
     this.effects.burst(p, n);
   }
 
+  /** The hull met something solid: a jolt through the camera and a puff of bubbles. */
+  bump(p: Vector3, strength: number): void {
+    this.cam.shake(0.14 + 0.3 * strength);
+    this.effects.burst(p, 4 + Math.round(4 * strength));
+  }
+
   get stats(): { calls: number; triangles: number; pixelRatio: number } {
     return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, pixelRatio: this.pixelRatio };
   }

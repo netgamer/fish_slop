@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { COIN, ECONOMY, FISH, FOOD, SONAR, SUB, UPGRADES, VEILFIN, WORLD, type UpgradeId } from './config';
+import { COIN, ECONOMY, FISH, FOOD, MEGAFAUNA, SONAR, SUB, UPGRADES, VEILFIN, WORLD, type UpgradeId } from './config';
 import {
   coinTier, coinValueFor, emptyUpgrades, reefValue, scaleForGrowth, speciesPrice, tierIndex, upgradeCost, type Upgrades,
 } from './economy';
@@ -46,6 +46,17 @@ export interface Megafauna {
   timer: number;
   /** Body length in metres, used by the renderer. */
   size: number;
+}
+
+/**
+ * The volume a giant actually fills, as half-extents around the point it swims
+ * from: nose to tail, flank to flank, and back to belly.
+ */
+export interface MegaBody { along: number; wide: number; tall: number }
+
+export function megaBody(m: Megafauna): MegaBody {
+  const g = MEGAFAUNA.body[m.kind];
+  return { along: m.size * g.along, wide: m.size * g.wide, tall: m.size * g.tall };
 }
 
 export interface Pellet { id: number; pos: Vector3; vel: Vector3; age: number; rest: number; dead: boolean }
@@ -97,6 +108,7 @@ export type GameEvent =
   | { type: 'veilfin-fed'; value: number }
   | { type: 'tier'; index: number }
   | { type: 'purchase'; what: string; legendary: boolean; upgrade: boolean }
+  | { type: 'bump'; kind: MegafaunaKind; strength: number }
   | { type: 'hopper-empty' };
 
 export interface Stats { pelletsDropped: number; coinsCollected: number; playTime: number; veilfinsFed: number }
@@ -135,6 +147,7 @@ export class Sim {
   private nextId = 1;
   private dropTimer = 0;
   private emptyWarned = false;
+  private bumpCooldown = 0;
   private readonly rng: Rng;
   private readonly grid = new SpatialHash<Fish>(FISH.neighbourRadius);
   private readonly tmp = new Vector3();
@@ -235,6 +248,11 @@ export class Sim {
     m.timer = 18 + this.rng() * 22;
   }
 
+  /**
+   * A giant swims its own course and nothing about a two-metre sub changes that:
+   * it is not turned, slowed or shoved when the hull meets it. The sub is what
+   * gives way — see {@link bumpMegafauna}.
+   */
   private stepMegafauna(dt: number): void {
     for (const m of this.megafauna) {
       m.timer -= dt;
@@ -256,16 +274,6 @@ export class Sim {
       if (m.pos.z > e) { m.pos.z = e; m.vel.z = Math.min(0, m.vel.z); }
       if (m.pos.z < -e) { m.pos.z = -e; m.vel.z = Math.max(0, m.vel.z); }
       if (m.pos.y > band.hi) m.pos.y = band.hi;
-      // Never swim through the sub (and its camera): hold a distance that suits the animal's size,
-      // so a shark can pass close by while a whale keeps clear of the dome.
-      this.tmp.subVectors(m.pos, this.sub.pos);
-      const near = this.tmp.length();
-      const keep = Math.max(9, m.size * 0.85);
-      if (near < keep && near > 1e-3) {
-        this.tmp.multiplyScalar(1 / near);
-        m.pos.copy(this.sub.pos).addScaledVector(this.tmp, keep);
-        m.vel.addScaledVector(this.tmp, 3);
-      }
       m.phase += dt * (m.kind === 'shark' ? 1.4 : 0.55);
       // Last word on position: no giant ends a step inside a pillar.
       this.avoidRuins(m);
@@ -300,6 +308,80 @@ export class Sim {
           m.vel.z -= nz * out * 1.2;
         }
         if (this.blockedFor(m, m.wander.x, m.wander.y, m.wander.z)) this.pickMegaWander(m);
+      }
+    }
+  }
+
+  /**
+   * The sub's hull against a giant's body. Each animal is an ellipsoid around
+   * the line it swims along — 20 m of whale, 4 m of manta wing — so the hull is
+   * pushed out to that skin and its speed into the animal rebounds off it. The
+   * animal keeps its course: a whale does not notice a sub, the sub does.
+   */
+  private bumpMegafauna(dt: number): void {
+    this.bumpCooldown = Math.max(0, this.bumpCooldown - dt);
+    const sub = this.sub;
+    for (const m of this.megafauna) {
+      const body = megaBody(m);
+      // The animal's frame: nose forward, flanks sideways, back up. It only ever
+      // yaws (the renderer gives it no pitch), so the frame is horizontal.
+      const sin = Math.sin(m.heading);
+      const cos = Math.cos(m.heading);
+      const fx = -sin, fz = -cos; // forward
+      const rx = cos, rz = -sin; // its right flank
+      const dx = sub.pos.x - m.pos.x;
+      const dy = sub.pos.y - m.pos.y;
+      const dz = sub.pos.z - m.pos.z;
+      const along = dx * fx + dz * fz;
+      const side = dx * rx + dz * rz;
+      // The hull's own radius, a shade generous: growing each semi-axis leaves the
+      // offset a hair short in the diagonal directions between nose and flank.
+      const r = SUB.radius * 1.15;
+      const ax = body.along + r;
+      const ay = body.tall + r;
+      const ar = body.wide + r;
+      const qa = along / ax;
+      const qy = dy / ay;
+      const qr = side / ar;
+      const inside = qa * qa + qy * qy + qr * qr;
+      if (inside >= 1) continue;
+      // Outward normal of the body where the hull's centre sits.
+      let nx = along / (ax * ax);
+      let ny = dy / (ay * ay);
+      let nr = side / (ar * ar);
+      const nl = Math.hypot(nx, ny, nr);
+      if (nl < 1e-6) { nx = 0; ny = 1; nr = 0; } else { nx /= nl; ny /= nl; nr /= nl; }
+      // A dead-centre hit on the nose pushes straight ahead, which would keep the sub
+      // surfing the animal's bow for as long as it swam. Real hulls slide off: tilt a
+      // head-on push toward the flank the hull already leans to, so it sheds clear.
+      const headOn = Math.max(0, Math.abs(nx) - 0.55) / 0.45;
+      if (headOn > 0) {
+        nr += (side >= 0 ? 1 : -1) * 0.8 * headOn;
+        const l2 = Math.hypot(nx, ny, nr) || 1;
+        nx /= l2; ny /= l2; nr /= l2;
+      }
+      // How far along that normal the skin is: one quadratic solve on the ellipsoid.
+      const a = (nx / ax) ** 2 + (ny / ay) ** 2 + (nr / ar) ** 2;
+      const b = 2 * ((along * nx) / (ax * ax) + (dy * ny) / (ay * ay) + (side * nr) / (ar * ar));
+      const out = a > 1e-9 ? (-b + Math.sqrt(Math.max(0, b * b - 4 * a * (inside - 1)))) / (2 * a) : 0;
+      if (!(out > 0)) continue;
+      const wx = fx * nx + rx * nr;
+      const wy = ny;
+      const wz = fz * nx + rz * nr;
+      sub.pos.x += wx * (out + 0.01);
+      sub.pos.y += wy * (out + 0.01);
+      sub.pos.z += wz * (out + 0.01);
+      // Rebound: whatever speed the hull carried into the animal comes back out,
+      // plus a share of it again, so a whale crossing the sub's bow flings it clear.
+      const vn = (sub.vel.x - m.vel.x) * wx + (sub.vel.y - m.vel.y) * wy + (sub.vel.z - m.vel.z) * wz;
+      if (vn >= 0) continue;
+      const kick = -(1 + MEGAFAUNA.bounce) * vn;
+      sub.vel.x += wx * kick;
+      sub.vel.y += wy * kick;
+      sub.vel.z += wz * kick;
+      if (this.bumpCooldown <= 0 && kick > 1.2) {
+        this.bumpCooldown = MEGAFAUNA.bumpCooldown;
+        this.events.push({ type: 'bump', kind: m.kind, strength: Math.min(1, kick / 9) });
       }
     }
   }
@@ -416,6 +498,8 @@ export class Sim {
     if (!attract) this.stats.playTime += dt;
     this.stepSub(input, dt);
     this.stepMegafauna(dt);
+    // After the giants have moved: a whale that swam into the hull this step pushes it clear.
+    this.bumpMegafauna(dt);
     this.stepFeeding(input, dt);
     this.stepPellets(dt);
     this.stepFish(dt);

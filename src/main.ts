@@ -318,6 +318,10 @@ function boot(): void {
         break;
       }
       case 'sonar': audio.sonar(); break;
+      case 'bump':
+        audio.bump(e.strength);
+        world.bump(sim.sub.pos, e.strength);
+        break;
       case 'veilfin-appear':
         audio.veilfin();
         hud.toast(touchUI ? 'Something pale is circling the reef. Tap <b>Ping</b> to see it.' : 'Something pale is circling the reef. Ping sonar with <b>F</b> to see it.', 'phosphor', 6000);

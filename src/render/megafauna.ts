@@ -5,6 +5,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Megafauna, MegafaunaKind, Sim } from '../core/sim';
+import { megaBody } from '../core/sim';
 
 /**
  * Whale, shark and manta are real assets: a scanned-sculpt humpback and great
@@ -280,12 +281,15 @@ export class MegafaunaRenderer {
     for (const a of this.actors) {
       const m = a.m;
       a.root.position.copy(m.pos);
-      // If a giant drifts right onto the lens, skip it rather than filling the screen with skin.
-      // Small animals stay visible much closer: a shark alongside the view is worth seeing.
+      // If the camera ends up inside a giant's body, skip it rather than filling the
+      // screen with skin. Otherwise it stays on screen right up to the hull: the sub is
+      // what bounces off these animals now, so the animal has to be there to bounce off.
+      const body = megaBody(m);
+      const skin = Math.max(body.wide, body.tall) + 2;
       const dx = m.pos.x - camera.x;
       const dy = m.pos.y - camera.y;
       const dz = m.pos.z - camera.z;
-      a.root.visible = dx * dx + dy * dy + dz * dz > Math.max(64, m.size * m.size * 0.55);
+      a.root.visible = dx * dx + dy * dy + dz * dz > skin * skin;
       a.root.rotation.y = m.heading;
 
       // Bank into turns the way the resident fish do, and add the slow body bob.

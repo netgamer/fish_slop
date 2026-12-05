@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
 import { COIN, ECONOMY, FISH, FOOD, SIM, SUB, VEILFIN, WORLD } from '../../src/core/config';
 import { generateLayout } from '../../src/core/layout';
-import { idleInput, Sim, type SimInput } from '../../src/core/sim';
+import { idleInput, megaBody, Sim, type Megafauna, type MegafaunaKind, type SimInput } from '../../src/core/sim';
 import { Terrain } from '../../src/core/terrain';
 
 const terrain = new Terrain(7, 120, 80);
@@ -73,6 +74,77 @@ describe('megafauna', () => {
       }
     }
   });
+});
+
+describe('the sub against a giant', () => {
+  /**
+   * One animal on a long straight run down -Z, with the sub parked in front of its
+   * nose — or far off to the side, for a control run where nothing meets.
+   */
+  function meeting(kind: MegafaunaKind, inTheWay: boolean): { sim: Sim; m: Megafauna } {
+    const sim = new Sim(terrain, [], 51);
+    sim.fish = [];
+    sim.pellets = [];
+    const m = sim.megafauna.find((a) => a.kind === kind)!;
+    sim.megafauna = [m];
+    const y = -20;
+    m.pos.set(0, y, 0);
+    m.vel.set(0, 0, -5.2);
+    m.heading = 0; // nose down -Z
+    m.wander.set(0, y, -100);
+    m.timer = 1e6;
+    const nose = -(megaBody(m).along + SUB.radius) + 0.5;
+    sim.sub.pos.set(inTheWay ? 0.5 : 60, y, inTheWay ? nose : 90);
+    sim.sub.vel.set(0, 0, 0);
+    return { sim, m };
+  }
+
+  /** >1 outside the animal, <1 inside the ellipsoid its body fills. */
+  function bodyDepth(m: Megafauna, p: Vector3): number {
+    const b = megaBody(m);
+    const fx = -Math.sin(m.heading), fz = -Math.cos(m.heading);
+    const rx = Math.cos(m.heading), rz = -Math.sin(m.heading);
+    const dx = p.x - m.pos.x, dy = p.y - m.pos.y, dz = p.z - m.pos.z;
+    const along = dx * fx + dz * fz;
+    const side = dx * rx + dz * rz;
+    const ax = b.along + SUB.radius, ay = b.tall + SUB.radius, ar = b.wide + SUB.radius;
+    return (along / ax) ** 2 + (dy / ay) ** 2 + (side / ar) ** 2;
+  }
+
+  for (const kind of ['whale', 'shark', 'manta'] as const) {
+    it(`lets a ${kind} swim its own course and throws the sub off it`, () => {
+      const hit = meeting(kind, true);
+      const control = meeting(kind, false);
+      const y0 = hit.m.pos.y;
+      const start = hit.sim.sub.pos.clone();
+      let maxSpeed = 0;
+      let prevZ = hit.m.pos.z;
+      for (let i = 0; i < Math.round(2.5 / SIM.step); i++) {
+        hit.sim.step(idleInput(), SIM.step);
+        control.sim.step(idleInput(), SIM.step);
+        // The hull never ends a step inside the animal.
+        expect(bodyDepth(hit.m, hit.sim.sub.pos), `inside the ${kind} at step ${i}`).toBeGreaterThanOrEqual(1 - 1e-9);
+        // The animal tracks its own course every step, never stalling or backing up.
+        expect(hit.m.pos.z, `the ${kind} stalled at step ${i}`).toBeLessThan(prevZ);
+        prevZ = hit.m.pos.z;
+        maxSpeed = Math.max(maxSpeed, hit.sim.sub.vel.length());
+      }
+      // Contact really happened, and the hull felt it.
+      expect(hit.sim.drainEvents().some((e) => e.type === 'bump')).toBe(true);
+      // The animal is untouched: same place, same velocity, same heading as the run
+      // where the sub was nowhere near it.
+      expect(hit.m.pos.distanceTo(control.m.pos)).toBeLessThan(1e-9);
+      expect(hit.m.vel.distanceTo(control.m.vel)).toBeLessThan(1e-9);
+      expect(hit.m.heading).toBeCloseTo(control.m.heading, 9);
+      expect(hit.m.pos.y).toBeCloseTo(y0, 6);
+      // The sub was flung clear rather than carried along or wedged: it picked up
+      // speed, moved off its mark, and shed past the animal's nose instead of surfing it.
+      expect(maxSpeed).toBeGreaterThan(1.5);
+      expect(hit.sim.sub.pos.distanceTo(start)).toBeGreaterThan(1.5);
+      const body = megaBody(hit.m);
+      expect(hit.sim.sub.pos.z - hit.m.pos.z).toBeGreaterThan(-body.along);
+    });
+  }
 });
 
 describe('new game', () => {
